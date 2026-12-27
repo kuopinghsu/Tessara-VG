@@ -10,6 +10,8 @@
 #   make pnr         floorplan, placement, clock tree, routing: all blocks, then the chip.  Behind the
 #                    placement every block gets a new share of the clock period (make budget)
 #   make pnr-<b>     one block (names: build/blocks/list.txt), or  make pnr-top
+#   make eco-<b>     repair of a finished block that misses its timing by a little: stronger cells on the
+#                    failing paths, and only their nets are routed again (GOAL: slack to reach, ns)
 #   make sta         timing of the whole chip                           -> build/sta
 #   make drc         design rules of all layouts                        -> build/drc
 #   make report      timing, area, gate count, layout image             -> build/report
@@ -94,6 +96,9 @@ else
 endif
 pnr-%:
 	$(PNR) sh /scripts/pnr.sh $* $(LAST)
+
+eco-%:
+	$(RUN) $(GOAL:%=-e GOAL=%) vg-pnr sh /scripts/eco.sh $*
 
 MODE    ?= model
 sta:

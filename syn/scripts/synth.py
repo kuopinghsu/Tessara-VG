@@ -316,8 +316,10 @@ def mapone(m, rc):
     open(d + '/in.il', 'w').write(src)
     open(d + '/abc.scr', 'w').write('\n'.join(STEPS[rc[1]]).replace('{d}', str(int(a.period * 600))) + '\n')
     open(d + '/abc.sdc', 'w').write('set_driving_cell BUF_X4\nset_load 5\n')
+    # setattr: "int i;" in a loop starts with 0, which slang writes down for a mere wire; opt_merge fails on it
     open(d + '/map.ys', 'w').write(f'''read_rtlil {d}/in.il
 hierarchy -top {short[m]}
+setattr -unset init w:*
 proc
 opt_clean
 opt -fast
