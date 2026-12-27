@@ -825,7 +825,7 @@ module vg_tiler
     .QW (VW + 1),
     .C  (2),
     .T  ($bits(dt_t)),
-    .U  (8),
+    .U  (OPT_EDGE_UNITS),
     .BPS(2)
   ) u_div (
     .clk,

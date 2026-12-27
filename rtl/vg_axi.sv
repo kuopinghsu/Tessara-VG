@@ -139,7 +139,8 @@ module vg_axi
     // The loop runs downwards, so the client next to rrp wins.
     for (int k = NR - 1; k >= 0; k--) begin
       int i;
-      i = (int'(rrp) + k) % NR;
+      i = int'(rrp) + k;
+      if (i >= NR) i = i - NR;
       if (qv[i] && cr[i] != 0 && !halt) begin
         rany = 1'b1;
         rs   = RAW'(i);
@@ -264,7 +265,8 @@ module vg_axi
     wn_s = '0;
     for (int k = NW - 1; k >= 0; k--) begin
       int i;
-      i = (int'(wrp) + k) % NW;
+      i = int'(wrp) + k;
+      if (i >= NW) i = i - NW;
       if (wq_v[i] && !(wgo && ws == WAW'(i)) && !(&wn[i]) && !halt) begin
         wany = 1'b1;
         wn_s = WAW'(i);

@@ -33,22 +33,23 @@
 module vg_core
   import vg_pkg::*, vg_rom_pkg::*;
 #(
-  parameter int EAW = 12,  // edge store: 2^EAW edges
-  parameter int LANES = 16,  // samples tested per clock: 8, 16, 32
-  parameter int TILERS = 2,  // 2: the front end works one operation ahead; 1: it doesn't
+  parameter int EAW = OPT_EAW,  // edge store: 2^EAW edges
+  parameter int LANES = OPT_LANES,  // samples tested per clock: 8, 16, 32
+  parameter int TILERS = OPT_TILERS,  // 2: the front end works one operation ahead; 1: it doesn't
   // texture cache, 4 banks
-  parameter int TC_SIZE = 16384,  // bytes, a power of 2
-  parameter int TC_WAYS = 4,  // ways: 1, 2, 4, 8, 16
-  parameter int TC_LINE = 64,  // bytes per line: 16, 32, 64, 128
+  parameter int TC_SIZE = OPT_TC_SIZE,  // bytes, a power of 2
+  parameter int TC_WAYS = OPT_TC_WAYS,  // ways: 1, 2, 4, 8, 16
+  parameter int TC_LINE = OPT_TC_LINE,  // bytes per line: 16, 32, 64, 128
   // mask cache, 1 bank
-  parameter int MC_SIZE = 1024,  // bytes, a power of 2
-  parameter int MC_WAYS = 2,  // ways
-  parameter int MC_LINE = 64,  // bytes per line
+  parameter int MC_SIZE = OPT_MC_SIZE,  // bytes, a power of 2
+  parameter int MC_WAYS = OPT_MC_WAYS,  // ways
+  parameter int MC_LINE = OPT_MC_LINE,  // bytes per line
   // FIFOs of the memory interface, powers of 2
-  parameter int TC_RD = 2048 / TC_LINE,  // texture lines in flight, 4 to 128
-  parameter int DST_RD = 16,  // destination lines in flight, 2 to 128
-  parameter int RQD = 4,  // read requests
-  parameter int WQD = 16,  // lines to write, 2 to 128
+  // texture lines in flight, 4 to 128
+  parameter int TC_RD = OPT_TC_RD != 0 ? OPT_TC_RD : 2048 / TC_LINE,
+  parameter int DST_RD = OPT_DST_RD,  // destination lines in flight, 2 to 128
+  parameter int RQD = OPT_RQD,  // read requests
+  parameter int WQD = OPT_WQD,  // lines to write, 2 to 128
   // derived: SRAM sizes
   localparam int TC_SW = $clog2(TC_SIZE / (4 * TC_WAYS * TC_LINE)),  // log2 of the sets per bank
   localparam int TC_AW = 32 - $clog2(TC_LINE),  // bits of a line address (tag)
@@ -228,11 +229,18 @@ module vg_core
       ) || DST_RD < 2 || DST_RD > 128) begin : g_c4
     $error("TC_RD: 4 to 128, DST_RD: 2 to 128, powers of 2");
   end
+  if (LANES != 8 && LANES != 16 && LANES != 32) begin : g_c8
+    $error("LANES: 8, 16 or 32");
+  end
   if (TILERS != 1 && TILERS != 2) begin : g_c6
     $error("TILERS: 1 or 2");
   end
   if (!p2(RQD) || RQD < 2 || !p2(WQD) || WQD < 2 || WQD > 128) begin : g_c5
     $error("RQD, WQD: a power of 2, 2 or more");
+  end
+  if (OPT_PERSP_UNITS < 1 || OPT_SCALE_UNITS < 1 || OPT_FILTER_UNITS < 1 || OPT_EWA_ENGINES < 1 ||
+      OPT_EDGE_UNITS < 1 || OPT_ROOT_UNITS < 1) begin : g_c7
+    $error("VG_*_UNITS, VG_EWA_ENGINES: 1 or more");
   end
 
   // between the AXI4-Lite slave and the registers

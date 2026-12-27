@@ -24,6 +24,95 @@ package vg_pkg;
   import vg_rom_pkg::*;
   export vg_rom_pkg::*;
 
+  // ---- options --------------------------------------------------------------------------------
+  // The build of the chip can set all of them as macros, for example +define+VG_LANES=8.  Those up
+  // to RST_STAGES are also parameters of vg_top.  The pictures never depend on them.  The others
+  // trade LUTs for DSPs or for clocks; numbers of units are 1 or more.
+`ifndef VG_EAW
+  `define VG_EAW 12
+`endif
+`ifndef VG_LANES
+  `define VG_LANES 16
+`endif
+`ifndef VG_TILERS
+  `define VG_TILERS 2
+`endif
+`ifndef VG_TC_SIZE
+  `define VG_TC_SIZE 16384
+`endif
+`ifndef VG_TC_WAYS
+  `define VG_TC_WAYS 4
+`endif
+`ifndef VG_TC_LINE
+  `define VG_TC_LINE 64
+`endif
+`ifndef VG_MC_SIZE
+  `define VG_MC_SIZE 1024
+`endif
+`ifndef VG_MC_WAYS
+  `define VG_MC_WAYS 2
+`endif
+`ifndef VG_MC_LINE
+  `define VG_MC_LINE 64
+`endif
+`ifndef VG_TC_RD
+  `define VG_TC_RD 0
+`endif
+`ifndef VG_DST_RD
+  `define VG_DST_RD 16
+`endif
+`ifndef VG_RQD
+  `define VG_RQD 4
+`endif
+`ifndef VG_WQD
+  `define VG_WQD 16
+`endif
+`ifndef VG_RST_STAGES
+  `define VG_RST_STAGES 2
+`endif
+`ifndef VG_COLOR_DSP
+  `define VG_COLOR_DSP 0
+`endif
+`ifndef VG_PERSP_UNITS
+  `define VG_PERSP_UNITS 12
+`endif
+`ifndef VG_SCALE_UNITS
+  `define VG_SCALE_UNITS 4
+`endif
+`ifndef VG_FILTER_UNITS
+  `define VG_FILTER_UNITS 4
+`endif
+`ifndef VG_EWA_ENGINES
+  `define VG_EWA_ENGINES 2
+`endif
+`ifndef VG_EDGE_UNITS
+  `define VG_EDGE_UNITS 8
+`endif
+`ifndef VG_ROOT_UNITS
+  `define VG_ROOT_UNITS 10
+`endif
+  localparam int OPT_EAW = `VG_EAW;  // edge store: 2^EAW edges
+  localparam int OPT_LANES = `VG_LANES;  // samples tested per clock: 8, 16, 32
+  localparam int OPT_TILERS = `VG_TILERS;  // 2: front end works one operation ahead; 1: it doesn't
+  localparam int OPT_TC_SIZE = `VG_TC_SIZE;  // texture cache: bytes, a power of 2
+  localparam int OPT_TC_WAYS = `VG_TC_WAYS;  // ways: 1, 2, 4, 8, 16
+  localparam int OPT_TC_LINE = `VG_TC_LINE;  // bytes per line: 16, 32, 64, 128
+  localparam int OPT_MC_SIZE = `VG_MC_SIZE;  // mask cache: the same
+  localparam int OPT_MC_WAYS = `VG_MC_WAYS;
+  localparam int OPT_MC_LINE = `VG_MC_LINE;
+  localparam int OPT_TC_RD = `VG_TC_RD;  // texture lines in flight, 4 to 128; 0: 2048 / TC_LINE
+  localparam int OPT_DST_RD = `VG_DST_RD;  // destination lines in flight, 2 to 128
+  localparam int OPT_RQD = `VG_RQD;  // read requests
+  localparam int OPT_WQD = `VG_WQD;  // lines to write, 2 to 128
+  localparam int OPT_RST_STAGES = `VG_RST_STAGES;  // stages of the reset synchroniser, at least 2
+  localparam bit OPT_COLOR_DSP = (`VG_COLOR_DSP) != 0;  // vg_unpremul with 0: dividers, 1: DSPs
+  localparam int OPT_PERSP_UNITS = `VG_PERSP_UNITS;  // vg_tex: divider for perspective
+  localparam int OPT_SCALE_UNITS = `VG_SCALE_UNITS;  // vg_tex: dividers for mip levels
+  localparam int OPT_FILTER_UNITS = `VG_FILTER_UNITS;  // vg_tex: divider behind the EWA filter
+  localparam int OPT_EWA_ENGINES = `VG_EWA_ENGINES;  // vg_tex: set-up engines of that filter
+  localparam int OPT_EDGE_UNITS = `VG_EDGE_UNITS;  // vg_tiler: divider for the slope of edges
+  localparam int OPT_ROOT_UNITS = `VG_ROOT_UNITS;  // vg_grad: roots for radial gradients
+
   // ---- structure sizes --------------------------------------------------------------------------
   localparam int TILE_W = 64;  // pixels per tile row
   localparam int TILE_H = 8;  // rows per tile

@@ -63,7 +63,10 @@ module vg_premul
 `endif
 endmodule
 
-// c / a for three channels, latency UNP_LAT: restoring division, DIV_BPS quotient bits per stage.
+// c / a for three channels, latency UNP_LAT.  Two versions with the same results:
+//   restoring division, DIV_BPS quotient bits per stage;
+//   OPT_COLOR_DSP: c times 1 / a from a table, then one step to the exact quotient; 10 DSPs, one
+//   block RAM.
 module vg_unpremul
   import vg_pkg::*, vg_rom_pkg::*;
 (
@@ -75,65 +78,154 @@ module vg_unpremul
 );
   localparam int NS = CF / DIV_BPS;
 
-  typedef struct packed {
-    logic               byp, zero;  // pass the input; alpha is zero
-    logic [2:0]         one;        // c >= a: result is 1.0
-    chan_t              a;
-    chan_t [2:0]        rem;        // partial remainder, or the input when byp
-    logic [2:0][CF-1:0] q;
-  } st_t;
-
-  st_t s[NS+1];
-
-  // Stage k: the next DIV_BPS quotient bits of all channels.
-  function automatic st_t step(input st_t x, input int k);
-    st_t           r;
-    logic [CF+1:0] t;
-    r = x;
-    if (!x.byp)
-      for (int c = 0; c < 3; c++) begin
-        for (int b = 0; b < DIV_BPS; b++) begin
-          t = {r.rem[c], x.a[CF-k*DIV_BPS-b]};  // next bit of a >> 1: rounding term
-          if (t >= {1'b0, x.a}) begin
-            r.rem[c] = chan_t'(t - {1'b0, x.a});
-            r.q[c]   = {r.q[c][CF-2:0], 1'b1};
-          end else begin
-            r.rem[c] = chan_t'(t);
-            r.q[c]   = {r.q[c][CF-2:0], 1'b0};
-          end
-        end
-      end
-    return r;
-  endfunction
-
-  always_ff @(posedge clk)
-    if (ce) begin
-      s[0].byp  <= !en || d.a == ONE;
-      s[0].zero <= d.a == 0;
-      s[0].one  <= {d.r >= d.a, d.g >= d.a, d.b >= d.a};
-      s[0].a    <= d.a;
-      s[0].rem  <= {d.r, d.g, d.b};
-      s[0].q    <= '0;
-      for (int k = 0; k < NS; k++) s[k+1] <= step(s[k], k);
-    end
-
-  // Result of a channel, with the cases that need no division.
-  function automatic chan_t sel(input st_t x, input int c);
-    return x.byp ? x.rem[c] : x.zero ? '0 : x.one[c] ? ONE : chan_t'(x.q[c]);
-  endfunction
-  assign q = {sel(s[NS], 2), sel(s[NS], 1), sel(s[NS], 0), s[NS].a};
-
 `ifdef VG_ASSERT
-  // ---- checks: see vg_assert.svh ----------------------------------------------------------------
   logic [NS+1:0] ck_ok;  // the input was in range, for each stage
   initial ck_ok = '0;
   always_ff @(posedge clk) if (ce) ck_ok <= {ck_ok[NS:0], col_ok(d)};
-  `VG_CHK_NR(a_range, ck_ok[NS] |-> col_ok(q), "colour out of range")
-  for (genvar c = 0; c < 3; c++) begin : g_ck
-    `VG_CHK_NR(a_rest,
-               ck_ok[NS] && !s[NS].byp && !s[NS].zero && !s[NS].one[c] |-> s[NS].rem[c] < s[NS].a,
-               "remainder of the division")
+`endif
+
+  if (!OPT_COLOR_DSP) begin : g_div
+    typedef struct packed {
+      logic               byp, zero;  // pass the input; alpha is zero
+      logic [2:0]         one;        // c >= a: result is 1.0
+      chan_t              a;
+      chan_t [2:0]        rem;        // partial remainder, or the input when byp
+      logic [2:0][CF-1:0] q;
+    } st_t;
+
+    st_t s[NS+1];
+
+    // Stage k: the next DIV_BPS quotient bits of all channels.
+    function automatic st_t step(input st_t x, input int k);
+      st_t           r;
+      logic [CF+1:0] t;
+      r = x;
+      if (!x.byp)
+        for (int c = 0; c < 3; c++) begin
+          for (int b = 0; b < DIV_BPS; b++) begin
+            t = {r.rem[c], x.a[CF-k*DIV_BPS-b]};  // next bit of a >> 1: rounding term
+            if (t >= {1'b0, x.a}) begin
+              r.rem[c] = chan_t'(t - {1'b0, x.a});
+              r.q[c]   = {r.q[c][CF-2:0], 1'b1};
+            end else begin
+              r.rem[c] = chan_t'(t);
+              r.q[c]   = {r.q[c][CF-2:0], 1'b0};
+            end
+          end
+        end
+      return r;
+    endfunction
+
+    always_ff @(posedge clk)
+      if (ce) begin
+        s[0].byp  <= !en || d.a == ONE;
+        s[0].zero <= d.a == 0;
+        s[0].one  <= {d.r >= d.a, d.g >= d.a, d.b >= d.a};
+        s[0].a    <= d.a;
+        s[0].rem  <= {d.r, d.g, d.b};
+        s[0].q    <= '0;
+        for (int k = 0; k < NS; k++) s[k+1] <= step(s[k], k);
+      end
+
+    // Result of a channel, with the cases that need no division.
+    function automatic chan_t sel(input st_t x, input int c);
+      return x.byp ? x.rem[c] : x.zero ? '0 : x.one[c] ? ONE : chan_t'(x.q[c]);
+    endfunction
+    assign q = {sel(s[NS], 2), sel(s[NS], 1), sel(s[NS], 0), s[NS].a};
+
+`ifdef VG_ASSERT
+    for (genvar c = 0; c < 3; c++) begin : g_ck
+      `VG_CHK_NR(a_rest,
+                 ck_ok[NS] && !s[NS].byp && !s[NS].zero && !s[NS].one[c] |-> s[NS].rem[c] < s[NS].a,
+                 "remainder of the division")
+    end
+`endif
+  end else begin : g_dsp
+    // q = floor((c 2^CF + a / 2) / a), 0 <= c < a < 2^CF.  With a shifted up to x = 0.5 .. 1.0:
+    // 1 / x is a line between two table entries; c, shifted like a, times 1 / x is at most 1 away
+    // from q, for every a (the worst cases are -0.24 and +0.77 before rounding down).
+    localparam int AW = 10, FW = CF - 1 - AW;  // bits of the table index, of the position between
+    localparam int RW = 23;  // bits of 1 / x: U2.21
+    localparam logic [RW+CF-1:0] HALF = (RW + CF)'(1) << (RW - 3);  // rounds the estimate
+    logic [RW+11:0] rec[1<<AW];  // 1 / x at the start of the interval; how much it falls inside
+    function automatic longint inv(input int i);
+      return ((64'd1 << (RW + 9)) + 64'((1 << AW) + i) / 2) / 64'((1 << AW) + i);
+    endfunction
+    initial for (int i = 0; i < 1 << AW; i++) rec[i] = {RW'(inv(i)), 12'(inv(i) - inv(i + 1))};
+
+    typedef struct packed {
+      logic [2:0]  fix;  // the result is c: input passed on, or a case without a division
+      chan_t       a;
+      chan_t [2:0] c;
+    } job_t;
+    job_t j[2:NS];  // job in each stage
+    logic byp1, zero1;
+    logic  [2:0] one1;
+    chan_t       a1;
+    chan_t [2:0] c1, e8;
+    logic [4:0] k1, k2;  // leading zeros of a
+    logic [CF-1:0] x3;
+    logic [2:0][CF-1:0] y3, y4, y5, y6;  // c, shifted like a
+    logic [RW+11:0] r4;
+    logic [ FW-1:0] f4;
+    logic [RW-1:0] b5, r6;
+    logic [FW+11:0]             p5;
+    logic [    2:0][   RW+16:0] pl7;  // products with the lower and upper bits of c
+    logic [    2:0][RW+CF-18:0] ph7;
+    logic [    2:0][    CF+1:0] m9;  // low bits of estimate times a
+    logic [    2:0][    CF+1:0] d10;  // rest: -a .. 2 a, signed
+    chan_t [2:0] e9, e10;  // estimate
+
+    always_comb begin
+      k1 = '0;
+      for (int i = 0; i < CF; i++) if (a1[i]) k1 = 5'(CF - 1 - i);
+    end
+
+    always_ff @(posedge clk)
+      if (ce) begin
+        byp1   <= !en || d.a == ONE;
+        zero1  <= d.a == 0;
+        one1   <= {d.r >= d.a, d.g >= d.a, d.b >= d.a};
+        a1     <= d.a;
+        c1     <= {d.r, d.g, d.b};
+        k2     <= k1;
+        j[2].a <= a1;
+        for (int c = 0; c < 3; c++) begin
+          j[2].fix[c] <= byp1 || zero1 || one1[c];
+          j[2].c[c]   <= byp1 ? c1[c] : zero1 ? '0 : one1[c] ? ONE : c1[c];
+        end
+        for (int i = 3; i <= NS; i++) j[i] <= j[i-1];
+        x3 <= CF'(j[2].a << k2);
+        r4 <= rec[x3[FW+:AW]];
+        f4 <= x3[FW-1:0];
+        b5 <= r4[12+:RW];
+        p5 <= (FW + 12)'(r4[11:0]) * (FW + 12)'(f4);
+        r6 <= b5 - RW'(p5 >> FW);
+        y4 <= y3;
+        y5 <= y4;
+        y6 <= y5;
+        for (int c = 0; c < 3; c++) begin
+          y3[c] <= CF'(j[2].c[c] << k2);
+          pl7[c] <= (RW + 17)'(r6) * (RW + 17)'(y6[c][16:0]);
+          ph7[c] <= (RW + CF - 17)'(r6) * (RW + CF - 17)'(y6[c][CF-1:17]);
+          e8[c]  <= chan_t'(({ph7[c], 17'd0} + (RW + CF)'(pl7[c]) + HALF) >> (RW - 2));
+          m9[c]  <= (CF + 2)'(j[8].a) * (CF + 2)'(e8[c][16:0]) +
+              {(CF - 15)'(j[8].a) * (CF - 15)'(e8[c][CF:17]), 17'd0};
+          d10[c] <= {j[9].c[c][1:0], CF'(j[9].a >> 1)} - m9[c];
+        end
+        e9  <= e8;
+        e10 <= e9;
+        for (int c = 0; c < 3; c++) begin
+          q[CF+1+c*(CF+1)+:CF+1] <= j[NS].fix[c] ? j[NS].c[c] : d10[c][CF+1] ? e10[c] - 1'b1 :
+              d10[c] >= (CF + 2)'(j[NS].a) ? e10[c] + 1'b1 : e10[c];
+        end
+        q.a <= j[NS].a;
+      end
   end
+
+`ifdef VG_ASSERT
+  // ---- checks: see vg_assert.svh ----------------------------------------------------------------
+  `VG_CHK_NR(a_range, ck_ok[NS] |-> col_ok(q), "colour out of range")
 `endif
 endmodule
 

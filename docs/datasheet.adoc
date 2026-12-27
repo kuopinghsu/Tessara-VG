@@ -189,6 +189,23 @@ The pictures don't depend on any of them.
 |RST_STAGES |2 |Flip-flops of the reset synchroniser, at least 2 (`vg_top` only)
 |===
 
+The macro `VG_` + name sets the default of each parameter, for example `+define+VG_LANES=8`. A parameter that is set at the
+instance comes first. The following options exist only as macros. They trade logic against speed or DSP slices and don't change
+the pictures either. Numbers of units and engines are 1 or more.
+
+.Options, macros only
+[cols="2m,1,5",options="header"]
+|===
+|Macro |Default |Meaning
+|VG_COLOR_DSP |0 |Colours are divided by alpha with 0: dividers made of logic, 1: a table and multipliers, 10 DSP slices and one block RAM each
+|VG_PERSP_UNITS |12 |Units of the divider for images in perspective
+|VG_SCALE_UNITS |4 |Units of the dividers for the scale of mip levels
+|VG_FILTER_UNITS |4 |Units of the divider behind the elliptical filter (EWA)
+|VG_EWA_ENGINES |2 |Engines that set up this filter
+|VG_EDGE_UNITS |8 |Units of the divider for the slope of edges, one divider per tiler
+|VG_ROOT_UNITS |10 |Units of the square roots for radial gradients
+|===
+
 == Signals
 
 All signals are synchronous to the rising edge of `clk`, except `rst_n`.
@@ -1289,8 +1306,8 @@ position, but not the same bytes. There is no LCD mode.
 
 === Files
 
-Compile `vg_rom_pkg.sv` and `vg_pkg.sv` first, then the other files in `rtl/` in any order. The top module is
-`vg_top`. The code uses SystemVerilog 2012 without vendor primitives. `vg_rom_pkg.sv` is generated from the
+Compile the files that `rtl/files.f` lists, in this order: `vg_rom_pkg.sv` and `vg_pkg.sv` come first. `rtl/` has to be an include
+directory. The top module is `vg_top`. The code uses SystemVerilog 2012 without vendor primitives. `vg_rom_pkg.sv` is generated from the
 C headers by `rtl/gen_rom_pkg.py`; don't edit it.
 
 === Checklist

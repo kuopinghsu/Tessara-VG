@@ -614,7 +614,11 @@ module vg_regs
   // 0x600: all rectangles, 0x040: rectangle 0
   logic       s_w;  // write to one of them, in the last stage
   logic [5:0] si;  // {rectangle, axis}
-  logic [31:0] s_pos[64], s_len[64];  // {rectangle, axis}
+  // Small RAMs {rectangle, axis}, each with one port; a word is 0 until it is written.
+  logic [31:0] s_pos[64], s_len[64];
+  logic [63:0] s_pos_v, s_len_v;
+  wire [31:0] s_pos_q = s_pos_v[si] ? s_pos[si] : '0;
+  wire [31:0] s_len_q = s_len_v[si] ? s_len[si] : '0;
   wire [14:0] a1 = a[WS-1];
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) s_w <= 1'b0;
@@ -633,29 +637,29 @@ module vg_regs
   logic [3:1][5:0] sk;  // {rectangle, axis}
 
   always_ff @(posedge clk) begin
-    pos1 <= 34'($signed(a2[3] ? s_pos[si] : d2));
-    len1 <= 34'($signed(a2[3] ? d2 : s_len[si]));
+    pos1 <= 34'($signed(a2[3] ? s_pos_q : d2));
+    len1 <= 34'($signed(a2[3] ? d2 : s_len_q));
     pos2 <= pos1;
     end2 <= pos1 + len1;
     no2  <= len1 <= 0;
     c3   <= cl(pos2);
     e3   <= no2 ? '0 : cl(end2);
     sk   <= {sk[2:1], si};
+    if (s_w && a2[3]) s_len[si] <= d2;
+    if (s_w && !a2[3]) s_pos[si] <= d2;
   end
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
-      rect <= '0;
-      sv   <= '0;
-      for (int k = 0; k < 64; k++) begin
-        s_pos[k] <= '0;
-        s_len[k] <= '0;
-      end
+      rect    <= '0;
+      sv      <= '0;
+      s_pos_v <= '0;
+      s_len_v <= '0;
     end else begin
       sv <= {sv[2:1], s_w};
       if (s_w) begin
-        if (a2[3]) s_len[si] <= d2;
-        else s_pos[si] <= d2;
+        if (a2[3]) s_len_v[si] <= 1'b1;
+        else s_pos_v[si] <= 1'b1;
       end
       if (sv[3]) begin
         rect[sk[3][5:1]][{1'b0, sk[3][0]}] <= c3;

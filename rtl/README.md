@@ -46,6 +46,29 @@ Parameters of `vg_top` and `vg_core`; illegal values stop the build with a messa
 The texture cache always has 4 banks, so it has `TC_SIZE / (4 x TC_WAYS x TC_LINE)` sets, at least 2.
 The results don't depend on any of these parameters.
 
+### Options as macros
+
+The macro `VG_` + name sets the default of each parameter, for example `+define+VG_LANES=8`, so a system on a chip can choose
+the size without a change of any file; a parameter that is set at the instance comes first. The defaults are in `vg_pkg.sv`.
+More options exist only as macros. They trade logic against speed or DSP slices, and they don't change the results either.
+Numbers of units and engines are 1 or more:
+
+| Macro | Default | Meaning |
+|---|---|---|
+| `VG_COLOR_DSP` | 0 | colours are divided by alpha with 0: dividers made of logic, 1: a table and multipliers, 10 DSP slices and one block RAM each |
+| `VG_PERSP_UNITS` | 12 | units of the divider for images in perspective |
+| `VG_SCALE_UNITS` | 4 | units of the dividers for the scale of mip levels |
+| `VG_FILTER_UNITS` | 4 | units of the divider behind the elliptical filter (EWA) |
+| `VG_EWA_ENGINES` | 2 | engines that set up this filter |
+| `VG_EDGE_UNITS` | 8 | units of the divider for the slope of edges, one divider per tiler |
+| `VG_ROOT_UNITS` | 10 | units of the square roots for radial gradients |
+
+Measured with `VG_PERSP_UNITS=3 VG_SCALE_UNITS=1 VG_FILTER_UNITS=1 VG_EWA_ENGINES=1 VG_EDGE_UNITS=2`: images in perspective take 8.0
+instead of 2.0 clocks per pixel, rotated images with the best quality 13.0 instead of 3.6. Colours, gradients and other images
+are as fast as before.
+
+`files.f` lists the files in the order of the compilation. `rtl/` has to be an include directory.
+
 ## SRAMs
 
 The large memories are outside of `vg_core`. All have one read and one write port and the same signals:

@@ -22,10 +22,10 @@
 module vg_tex
   import vg_pkg::*, vg_rom_pkg::*;
 #(
-  parameter  int PU    = 12,                   // units of the projective divider
-  parameter  int EU    = 2,                    // EWA set-up engines
-  parameter  int SU    = 4,                    // units of each mip scaling divider
-  parameter  int AU    = 4,                    // units of the output divider
+  parameter  int PU    = OPT_PERSP_UNITS,      // units of the projective divider
+  parameter  int EU    = OPT_EWA_ENGINES,      // EWA set-up engines
+  parameter  int SU    = OPT_SCALE_UNITS,      // units of each mip scaling divider
+  parameter  int AU    = OPT_FILTER_UNITS,     // units of the output divider
   parameter  int CSW   = 4,                    // cache: log2 of the sets per bank (4 banks)
   parameter  int CWAYS = 4,                    // ways
   parameter  int CLINE = 64,                   // bytes per line

@@ -21,7 +21,7 @@
 module vg_grad
   import vg_pkg::*, vg_rom_pkg::*;
 #(
-  parameter int RU = 10  // iterative units per root
+  parameter int RU = OPT_ROOT_UNITS  // iterative units per root
 ) (
   // clock and reset
   input  logic                           clk,
