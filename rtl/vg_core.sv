@@ -771,6 +771,7 @@ module vg_core
   assign ed_a         = t_ra[own];
   assign rs_r[R_EDGE] = t_rr[own];
 
+  logic jc_r, j_r;  // the rasteriser takes a job, see u_jc; declared before their use in g_til
   for (genvar t = 0; t < TILERS; t++) begin : g_til
     vg_tiler #(
       .EAW  (EAW),
@@ -853,7 +854,6 @@ module vg_core
   end
 
   // The rasteriser takes the jobs of the operation in the back part, from a register.
-  logic jc_r, j_r;
   job_t j;
   vg_cut #(
     .W($bits(job_t))
