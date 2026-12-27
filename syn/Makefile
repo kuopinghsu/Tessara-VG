@@ -105,7 +105,7 @@ synth: ram
 # the timing models of whole units need more memory than a block; MEM=... on the command line wins
 split-new budget: MEM = 8500m
 # what the blocks depend on: a checksum, because synth writes the same netlist again.  "later" is only for budget.py
-SPLITSUM = { echo $(PERIOD); cat $(BUILD)/synth/out/vg_top.v $(BUILD)/synth/out/static.txt $(addprefix scripts/,partition.py model.tcl blocks.txt floorplan.py); \
+SPLITSUM = { echo $(PERIOD); cat $(BUILD)/synth/out/vg_top.v $(BUILD)/synth/out/static.txt $(addprefix scripts/,partition.py shortcut.py model.tcl blocks.txt floorplan.py); \
              grep -v '^later' scripts/chip.txt; } | cksum
 split:
 	@if [ "$$($(SPLITSUM))" = "$$(cat $(BUILD)/blocks/split.sum 2>/dev/null)" ]; then echo "blocks: nothing has changed, they stay"; else $(MAKE) split-new; fi
@@ -113,6 +113,7 @@ split-new:
 	rm -rf $(BUILD)/blocks   # layouts of other blocks are of no use
 	$(PNR) python3 /scripts/partition.py --netlist /build/synth/out/vg_top.v --static /build/synth/out/static.txt \
 	  --macros $(RAMS:%=/sram/%.lef) --out /build/blocks
+	$(PNR) python3 /scripts/shortcut.py /build/blocks
 	$(PNR) python3 /scripts/floorplan.py /build/blocks
 	$(PNR) python3 /scripts/budget.py /build/blocks --jobs 3
 	$(SPLITSUM) > $(BUILD)/blocks/split.sum

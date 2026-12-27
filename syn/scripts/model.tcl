@@ -4,6 +4,12 @@
 #   OUT/pre.paths    slack, start and end of the paths in the block with less than 0.6 ns of slack
 #   the log          the slowest path for every pair of units
 # With DB=<file>, a database behind placement, the wires and buffers are the real ones of the layout.
+# With SPEF=<file> as well, the block is routed: extracted wires and the real clock tree, whose delay is in
+# the times of the ports (budget.py takes it off again).
+# With DB it also writes OUT/pre.out: output, fF of the wire from the last gate to it, ns on that wire.  A timing
+# model leaves this wire out, and it can cost 0.1 ns.  OUT/pre.in has the inputs and how long before the clock
+# their signals are needed, with the gate in front of them and the wire behind it, which the model leaves out too.
+# With PORTS_ONLY=1 it writes nothing else.
 # With SLACKS=<file>, lines of a number and pins, it only writes the slack at the first pin that exists
 # to <file>.out, for partition.py; EARLY is a file with the delays outside the ports.
 # There are no wires yet, and nets with many loads have no buffers: they get the delay of a buffer
@@ -13,6 +19,7 @@ set out $::env(OUT)
 set top $::env(TOP)
 set period [expr {[info exists ::env(PERIOD)] ? $::env(PERIOD) : 2.0}]
 set placed [info exists ::env(DB)]
+set routed [info exists ::env(SPEF)]
 read_liberty $pdk/lib/NangateOpenCellLibrary_typical.lib
 foreach m $::env(MACROS) { read_liberty $m.lib }
 if {$placed} {
@@ -25,7 +32,11 @@ if {$placed} {
   link_design $top
 }
 create_clock -name clk -period $period [get_ports clk]
-if {$placed} {
+if {$routed} {
+  read_spef $::env(SPEF)
+  set_clock_transition 0.05 [get_clocks clk]
+  set_propagated_clock [get_clocks clk]
+} elseif {$placed} {
   source $pdk/setRC.tcl
   set_wire_rc -signal -layer metal5
   # the clock has no tree yet: as one wire to all flip-flops it would take many ns
@@ -62,6 +73,42 @@ foreach net [expr {$placed ? {} : [[ord::get_db_block] getNets]}] {
   incr many
 }
 puts "$many nets with more than 24 loads"
+proc ports {} {
+  global out period
+  set_load 25 [all_outputs]   ;# as in block.sdc
+  set f [open $out/pre.out.part w]
+  foreach p [all_outputs] {
+    set net [[[ord::get_db_block] findBTerm [get_property $p full_name]] getNet]
+    if {$net eq "NULL" || [set t [$net getFirstOutput]] in {NULL {}}} { continue }
+    set d [get_pins "[[$t getInst] getName]/[[$t getMTerm] getName]"]
+    sta::redirect_string_begin
+    report_net -digits 4 [$net getName]
+    set text [sta::redirect_string_end]
+    if {![regexp {Wire capacitance: ([0-9.]+)} $text - cap]} { continue }
+    set ns 0
+    foreach e {rise fall} {
+      if {![catch {expr {[get_property $p arrival_max_$e] - [get_property $d arrival_max_$e]}} v] && $v > $ns && $v < 5} { set ns $v }
+    }
+    puts $f "[get_property $p full_name] $cap [format %.4f $ns]"
+  }
+  close $f
+  file rename -force $out/pre.out.part $out/pre.out
+  set_load 0 [all_outputs]
+  set ins [all_inputs -no_clocks]
+  if {[llength $ins]} {
+    set_input_delay 0 -clock clk $ins
+    set_driving_cell -lib_cell BUF_X4 $ins
+    set f [open $out/pre.in.part w]
+    foreach p $ins {
+      if {![catch {get_property $p slack_max} v] && [string is double -strict $v] && abs($v) < 50} {
+        puts $f "[get_property $p full_name] [format %.4f [expr {$period - $v}]]"
+      }
+    }
+    close $f
+    file rename -force $out/pre.in.part $out/pre.in
+  }
+}
+if {[info exists ::env(PORTS_ONLY)]} { ports; exit }
 set st [list]
 if {[info exists ::env(STATIC_CELLS)]} {
   set f [open $::env(STATIC_CELLS)]
@@ -108,4 +155,5 @@ foreach k [array names seen] {
 }
 if {[llength $st]} { set_false_path -from $st }
 write_timing_model $out/pre.lib
+if {$placed} { ports }   ;# last: the model has to be free of loads and driving gates
 exit

@@ -8,6 +8,7 @@ parts before it side by side, "-" the second above the first.  --search looks fo
 (simulated annealing over area and length of the wires between the blocks) and writes chip.txt.
 A line "border A B um" moves the border between A and its right neighbour B, for a block that has more
 wires than its area has tracks; the other blocks stay where they are.
+"wider A um" lets A grow to the right, over the edge of the others; no block may stand there.
 A line "middle A um" limits the height between the rows of SRAMs in A: the rows at the top move down to
 the cells and the rest of the height stays empty above them.  "swap A X Y" exchanges two SRAMs of A.
 "beside A left" (or right) puts the columns of SRAMs in A all at that side, for a block with many ports
@@ -261,7 +262,7 @@ def ok(e):
     return True
 
 
-keep = [l for l in lines if l.startswith(('#', 'border', 'middle', 'beside', 'swap', 'later'))]
+keep = [l for l in lines if l.startswith(('#', 'border', 'wider', 'middle', 'beside', 'swap', 'later'))]
 expr = [t for l in lines if l not in keep for t in l.split()]
 if sorted(t for t in expr if t in blk) != sorted(blk) or not ok(expr):
     if not a.search:
@@ -306,6 +307,13 @@ for _, l, r, um in [l.split() for l in keep if l.startswith('border')]:
     if abs(X - x - w - CH) > 1 or abs(Y - y) > 1:
         sys.exit(f'border: {r} is not the right neighbour of {l}')
     pos[l], pos[r] = (x, y, w + um, h), (X + um, Y, V - um, G)
+for _, n, um in [l.split() for l in keep if l.startswith('wider')]:
+    x, y, w, h = pos[n]
+    for o, (X, Y, V, G) in pos.items():
+        if X > x and Y < y + h and Y + G > y:
+            sys.exit(f'wider: {o} stands to the right of {n}')
+    W += max(0, x + w + float(um) - max(X + V for X, _, V, _ in pos.values()))   # the same margin as before
+    pos[n] = (x, y, w + float(um), h)
 die = (up(W, SX * 20), up(H, SY * 2))
 for n, b in blk.items():
     x, y, w, h = pos[n]

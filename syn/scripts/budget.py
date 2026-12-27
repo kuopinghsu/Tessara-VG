@@ -15,7 +15,9 @@ and required times at the ports; partition.py cuts big blocks with them.
 
 --placed: the models come from the blocks behind placement and repair (B/out/opt.odb) with their wires,
 so a block that has turned out slower gets more time.  Corrections by hand don't count then.  pnr.tcl
-reads the new budgets when it goes on.
+reads the new budgets when it goes on.  A routed block (B/out/B.lib) counts with its extracted wires and
+its clock tree.  It cannot use more time, so the slack goes to the other blocks of the path.  A block
+that is not placed yet counts with its gates, as without --placed.
 
 results: B/budget.tcl     input and output delays, read by block.sdc
          B/model.log      slowest paths between the units of the block
@@ -31,27 +33,112 @@ ap.add_argument('--uncertainty', type=float, default=0.05)
 ap.add_argument('--jobs', type=int, default=3)
 ap.add_argument('--early', action='store_true')
 ap.add_argument('--placed', action='store_true')
-ap.add_argument('--cross', type=float, help='ns that a block counts on top of its gates (0.4; 0.15 with --placed)')
+ap.add_argument('--cross', type=float, help='ns that a block counts on top of its gates (0.4; 0.15 if it is placed)')
 ap.add_argument('--wire', type=float, nargs=2, default=(0.06, 0.10), help='delay of a wire: ns, ns per mm')
 ap.add_argument('--chip', default=HERE + '/chip.txt', help='file with corrections: later <ports, regular expression> <ns>')
 a = ap.parse_args()
-if a.cross is None:
-    a.cross = 0.15 if a.placed else 0.4
 t0 = time.time()
 blocks = open(a.dir + '/list.txt').read().split()
+have = lambda b, f: os.path.exists(f'{a.dir}/{b}/out/{f}')
+state = {b: 'gates' if not a.placed else 'routed' if have(b, b + '.lib') and have(b, 'final.odb') else
+         'placed' if have(b, 'opt.odb') else 'gates' for b in blocks}
+cross = {b: 0.05 if state[b] == 'routed' else a.cross if a.cross is not None else 0.15 if state[b] == 'placed' else 0.4
+         for b in blocks}
+if a.placed:
+    for k in ('routed', 'placed', 'gates'):
+        print(f'{k}: ' + ' '.join(b for b in blocks if state[b] == k))
+
+
+def without_latency(s, ns):
+    """The clock of the other models is ideal: outputs come earlier by the delay of the tree, inputs have to."""
+    add, out = 0, []
+    for l in s.split('\n'):
+        if 'timing() {' in l:
+            add = 0
+        elif 'timing_type : ' in l:
+            add = -ns if '_edge;' in l else ns if 'setup_' in l else 0      # SRAMs take their inputs at the falling edge
+        elif '_transition(' in l:
+            keep = True
+        elif re.search(r'(cell_|_constraint)', l) and '(' in l:
+            keep = False
+        elif add and not keep and re.match(r'\s*(values\()?\s*"', l):
+            l = re.sub(r'"([^"]*)"', lambda m: '"' + ','.join(f'{float(x) + add:.5f}' for x in m[1].split(',')) + '"', l)
+        out.append(l)
+    return '\n'.join(out)
+
+
+TABLE = re.compile(r'index_1\("([^"]*)"\);\s*values\("([^"]*)"\);')
+LOAD = 25                      # fF at an output, as in block.sdc
+
+
+def drive(cap):
+    """ns of the gate in front of an input and of the wire behind it, which the model leaves out.  Fitted to
+    10,800 inputs of routed blocks: 95 % of them need less."""
+    return 0.003 + 0.0008 * min(cap, 30) + 0.0004 * max(cap - 30, 0)
+
+
+def at_load(x, y, LOAD=LOAD):
+    """Value of a table of the model at LOAD."""
+    x, y = [float(v) for v in x.split(',')], [float(v) for v in y.split(',')]
+    for i in range(1, len(x)):
+        if LOAD <= x[i] or i == len(x) - 1:
+            return y[i - 1] + (y[i] - y[i - 1]) * (LOAD - x[i - 1]) / (x[i] - x[i - 1])
+    return y[0]
+
+
+def as_in_block(s, wires, need):
+    """The layout of a block is checked with a load at its outputs and a gate in front of its inputs.
+    wires: output -> fF, ns of the wire from its last gate; the model does not have it.
+    need: input -> ns that its signal is needed before the clock, with the gate in front."""
+    out, cap, ns = [], 0, 0
+    load = {p: float(c) for p, c in re.findall(r'\n +pin\("([^"]+)"\) \{\s*direction : input;\s*capacitance : ([\d.]+)', s)}
+    name, wait = '', 0
+    late = {}                                          # input -> ns on top of the model
+    for m in re.finditer(r'\n +pin\("([^"]+)"\) \{(.*?)(?=\n +pin\("|\Z)', s, re.S):
+        v = [float(x) + (a.period / 2 if 'setup_falling' in g else 0) for g in re.split(r'timing\(\) \{', m[2]) if 'timing_type : setup_' in g
+             for x in re.findall(r'values\("(-?[\d.]+)"', g)]
+        late[m[1]] = drive(load.get(m[1], 0))
+        if v and m[1] in need and -0.05 < need[m[1]] - max(v) < 0.2:
+            late[m[1]] = need[m[1]] - max(v)
+    for g in re.split(r'(?=\n +timing\(\) \{|\n +pin\(")', s):
+        pin = re.match(r'\n +pin\("([^"]+)"', g)
+        if pin:
+            cap, ns = wires.get(pin[1], (0, 0))
+            name = pin[1]
+        delay = 'timing_type : hold' not in g
+        def table(m):
+            v = at_load(m[1], m[2], LOAD + cap) + (ns if delay and 'cell_' in g[g.rfind('\n\t', 0, m.start() - 20):m.start()] else 0)
+            return f'index_1("{m[1]}");\n          values("' + ','.join([f'{v:.5f}'] * len(m[2].split(','))) + '");'
+        g = TABLE.sub(table, g)
+        if 'timing_type : setup_' in g or 'timing_type : combinational' in g:
+            by = re.search(r'related_pin : "([^"]+)"', g)[1] if 'combinational' in g else name
+            wait = late.get(by, 0.003)
+            g = re.sub(r'((?:cell_|_constraint)[^;]*?values\(")([^"]*)', lambda m: m[1] + ','.join(f'{float(x) + wait:.5f}' for x in m[2].split(',')), g)
+            g = re.sub(r'(cell_\w+\([^)]*\) *\{\s*index_1\("[^"]*"\);\s*values\(")([^"]*)', lambda m: m[1] + ','.join(f'{float(x) + wait:.5f}' for x in m[2].split(',')), g)
+        if 'timing_type : setup_' in g:                # a port has one share for both edges of its signal
+            v = re.findall(r'values\("(-?[\d.]+)"', g)
+            g = re.sub(r'values\("-?[\d.]+"', f'values("{max(v, key=float)}"', g)
+        out.append(g)
+    return ''.join(out)
 
 
 def model(b):
     d = f'{a.dir}/{b}'
     net = open(d + '/net.v').read()
     mac = [f'/sram/{f[:-4]}' for f in sorted(os.listdir('/sram')) if f.endswith('.lib') and f'  {f[:-4]} ' in net]
-    new = f'{d}/out/opt.odb' if a.placed else d + '/net.v'
-    out = d + '/placed' if a.placed else d
+    k = state[b]
+    new = {'routed': d + '/out/final.odb', 'placed': d + '/out/opt.odb', 'gates': d + '/net.v'}[k]
+    out = d if k == 'gates' else d + '/' + k
     os.makedirs(out, exist_ok=True)
-    if not os.path.exists(out + '/pre.lib') or os.path.getmtime(out + '/pre.lib') < os.path.getmtime(new):
+    old = lambda f: not os.path.exists(f'{out}/{f}') or os.path.getmtime(f'{out}/{f}') < os.path.getmtime(new)
+    if old('pre.lib') or k != 'gates' and (old('pre.out') or old('pre.in')):
         env = dict(os.environ, TOP=b, NETLIST=d + '/net.v', OUT=out, MACROS=' '.join(mac), STATIC_CELLS=d + '/static.txt', PERIOD=str(a.period))
-        if a.placed:
+        if k != 'gates':
             env['DB'] = new
+            if not old('pre.lib'):
+                env['PORTS_ONLY'] = '1'
+        if k == 'routed':
+            env['SPEF'] = f'{d}/out/{b}.spef'
         with open(out + '/model.log', 'w') as f:
             if subprocess.run(['openroad', '-exit', '-no_splash', HERE + '/model.tcl'], env=env, stdout=f, stderr=subprocess.STDOUT).returncode:
                 return b, None
@@ -62,6 +149,14 @@ def model(b):
     s = re.sub(r'\n +timing\(\) \{\s*(?:[\w]+ : [^;]*;\s*)*timing_type : (?:min|max)_clock_tree_path;(?:[^{}]|\{[^{}]*\})*\}', '', s)
     if 'clock_tree_path' in s:
         sys.exit(b + ': clock tree delay left in the model')
+    ns = None
+    if k == 'routed':                                  # the clock delay that its ports count with (pnr.tcl, io_latency)
+        ns = re.search(r'set_clock_latency ([\d.]+) \[get_clocks \{io\}\]', open(d + '/out/groute.sdc').read())
+        s = without_latency(s, float(ns[1]))
+    if k != 'gates':
+        w = [l.split() for l in open(out + '/pre.out')]
+        n = [l.split() for l in open(out + '/pre.in')]
+        s = as_in_block(s, {p: (float(c), float(v)) for p, c, v in w}, {p: float(v) + (float(ns[1]) if ns else 0) for p, v in n})
     open(d + '/pre.lib.cap', 'w').write(s)
     sl = [float(l.split()[0]) for l in open(out + '/pre.paths')]
     return b, (min(sl, default=9), sum(x < 0.3 for x in sl))
@@ -133,29 +228,35 @@ for (b, p), v in at.items():
     if v[0] == 'input':
         sinks[p].append(b)
 through, goes_to = collections.defaultdict(list), collections.defaultdict(list)
+gates = {}                                         # block, output, input: delay of the gates between them
 for b in blocks if not a.early else []:
     for m in re.finditer(r'\n    pin\("([^"]+)"\) \{(.*?)\n    \}', open(f'{a.dir}/{b}/pre.lib.cap').read(), re.S):
         for g in re.split(r'timing\(\) \{', m[2])[1:]:
             q = re.search(r'related_pin : "([^"]+)"', g)[1]
             if 'timing_type : combinational' in g and (b, q) in at and (b, m[1]) in at:
+                gates[b, m[1], q] = max([at_load(*t) for t in re.findall(r'cell_\w+\([^)]*\) *\{\s*' + TABLE.pattern, g)], default=0)
                 through[b, m[1]].append(q)
                 goes_to[b, q].append(m[1])
 
 
+# Both return the part of the path that can still get faster, in ns: the gates and wires of the blocks
+# that are not routed, and the constant of every block.
 @functools.lru_cache(None)
 def front(b, p):
     d, t, s = at[b, p]
     if d == 'input':
-        return front(source[p], p) if p in source else 1
-    return 1 + max((front(b, q) for q in through[b, p] if at[b, q][2] < s + 0.01), default=0)
+        return front(source[p], p) if p in source else t
+    v = [(t - at[b, q][1], front(b, q)) for q in through[b, p] if at[b, q][2] < s + 0.01] or [(t, 0)]
+    return cross[b] + max((0 if state[b] == 'routed' else max(own, 0)) + f for own, f in v)
 
 
 @functools.lru_cache(None)
 def behind(b, p):
     d, t, s = at[b, p]
     if d == 'output':
-        return max((behind(c, p) for c in sinks[p] if at[c, p][2] < s + 0.01), default=1)
-    return 1 + max((behind(b, q) for q in goes_to[b, p] if at[b, q][2] < s + 0.01), default=0)
+        return max((behind(c, p) for c in sinks[p] if at[c, p][2] < s + 0.01), default=T - s - t)
+    v = [(at[b, q][1] - t, behind(b, q)) for q in goes_to[b, p] if at[b, q][2] < s + 0.01] or [(T - s - t, 0)]
+    return cross[b] + max((0 if state[b] == 'routed' else max(own, 0)) + f for own, f in v)
 
 
 # corrections by hand, where the layout of one block needs more time than the gates have shown
@@ -163,13 +264,28 @@ later = [(re.compile(l.split()[1]), float(l.split()[2])) for l in open(a.chip) i
 n, cut = 0, {}
 for b, p in at if not a.early else []:             # end of the part in front of the port
     d, t, s = at[b, p]
-    f = front(b, p)
-    x = t + s * (t + a.cross * f) / (T - s + a.cross * (f + behind(b, p)))
+    f = max(front(b, p), 0)
+    x = t + s * f / max(f + max(behind(b, p), 0), 0.01)
     cut[b, p] = min(max(x + sum(ns for r, ns in later if r.fullmatch(p)), 0.1), T - 0.05)
+# Each port got its time from the slowest path through it, and two ports of a block can lie on different ones.
+# So go along the signals: an output is not before an input plus the gates between them, and an input not
+# before the block in front is ready.  This never passes the time by which a signal is needed.
+for _ in range(100):
+    moved = 0
+    for (b, p), x in cut.items():
+        if at[b, p][0] == 'output':
+            y = min(max((cut[b, q] + gates[b, p, q] + 0.02 for q in through[b, p]), default=0), at[b, p][1] + at[b, p][2])
+        else:
+            y = cut[source[p], p] + at[b, p][1] - at[source[p], p][1] if p in source else 0
+        if y > x + 1e-4:
+            cut[b, p] = y
+            moved += 1
+    if not moved:
+        break
+else:
+    print(f'{moved} ports still move: gates in a circle?')
 for (b, p), x in cut.items():
     d, t, s = at[b, p]
-    if d == 'input' and p in source:               # not before the block in front is ready
-        x = max(x, cut[source[p], p] + t - at[source[p], p][1])
     if p.endswith('rst_n'):                        # the tree of buffers in the block needs most of the time
         x = 0.35 * a.period if d == 'input' else 0.12 * a.period
     raw[b].append(f'set_input_delay -max {x:.3f} -clock io [get_ports {{{p}}}]\n' if d == 'input' else

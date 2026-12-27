@@ -111,17 +111,22 @@ The chip has 2.8 million cells. An ordinary computer can't route that as a whole
 1. `scripts/blocks.txt` names the units of each block.
 2. Big units are cut again where the fewest wires cross. A wire with little slack counts up to 3000 times, so
    slow paths stay in one block.
-3. `scripts/floorplan.py` places the blocks. `--search` looks for a better arrangement and writes `chip.txt`.
+3. `scripts/shortcut.py` moves single gates that a signal only passes on its way through a block. Such a detour
+   costs two borders, two buffers and two long wires for one gate. `--keep` protects blocks with a finished
+   layout, and `--move GATE:BLOCK` moves a gate by hand.
+4. `scripts/floorplan.py` places the blocks. `--search` looks for a better arrangement and writes `chip.txt`.
    A line `border A B um` there gives a block with very many wires more room at the cost of its right neighbour.
    `middle A um` limits the height between the rows of SRAMs in block A, and `swap A X Y` exchanges two of its
    SRAMs, both for slow paths that start or end at an SRAM: a block with much free space would else have its
    SRAMs far from the logic. `beside A left` (or `right`) puts all SRAMs of block A at that side.
-4. `scripts/budget.py` gives every port its share of the clock period. A block gets time for its gates and
+   `wider A um` lets a block at the right edge of the chip grow outwards; the others stay where they are.
+5. `scripts/budget.py` gives every port its share of the clock period. A block gets time for its gates and
    0.4 ns more for wires and port buffers, so a block that only passes a signal on has enough as well.
    `later PORTS ns` in `chip.txt` corrects a share by hand: the block that drives these ports gets more time and
    the block behind them less, or the other way round if the number is negative. Run the script again after a change.
    Before placement the shares rest on estimates without wires. Behind placement and repair `make budget` sets them
-   again from the real places and buffers.
+   again from the real places and buffers. A routed block counts with its extracted wires, and the time to spare
+   goes to the blocks that can still use it.
 
 ### Place and route
 
