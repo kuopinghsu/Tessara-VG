@@ -3,13 +3,14 @@
 # vg-pnr image.   usage: pnr.sh <block> [last stage: floorplan place opt cts groute route]
 set -eu
 b=$1
-d=/build/blocks/$b
+B=${WORK:-/build}/blocks
+d=$B/$b
 mkdir -p "$d/out"
 export NETLIST=$d/net.v OUT=$d/out FLOORPLAN=$d/fp.tcl LAST=${2:-route}
 if [ "$b" = top ]; then
   export TOP=vg_top SDC=/scripts/vg_top.sdc MAXLAYER=metal10 DENSITY=${DENSITY:-0.4}
   MACROS=""
-  for l in /build/blocks/*/out/*.lib; do
+  for l in "$B"/*/out/*.lib; do
     n=$(basename "$l" .lib)
     [ "$n" = vg_top ] || MACROS="$MACROS ${l%.lib}"
   done

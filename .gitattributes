@@ -1,0 +1,10 @@
+# Files that run in Linux containers keep their line endings (LF) on Windows as well.
+syn/**            text=auto eol=lf
+rtl/**            text=auto eol=lf
+Dockerfile        text eol=lf
+Makefile          text eol=lf
+*.sh              text eol=lf
+*.py              text eol=lf
+*.cmd             text eol=crlf
+*.gds             binary
+*.pdf             binary

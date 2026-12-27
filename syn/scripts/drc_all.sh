@@ -6,12 +6,13 @@
 # In a block the SRAM macros count as known: lib/*.drc.txt has their own check.  In the chip the
 # blocks do.  Around and across known cells everything is checked.
 set -eu
-out=/build/drc
+B=${WORK:-/build}
+out=$B/drc
 mkdir -p $out
 for b in "$@"; do
-  d=/build/blocks/$b
+  d=$B/blocks/$b
   if [ "$b" = top ]; then
-    top=vg_top cells=$(ls /build/blocks/*/out/*.gds | grep -v /vg_top.gds || true)
+    top=vg_top cells=$(ls "$B"/blocks/*/out/*.gds | grep -v /vg_top.gds || true)
     known=$(for c in $cells; do basename "$c" .gds; done | tr '\n' '|')
     known="(${known%|})"
   else

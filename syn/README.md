@@ -13,30 +13,70 @@ report with timing, area, gate count and a picture. All tools are open source an
 
 ## Use
 
+The computer needs [Docker](https://docs.docker.com/get-started/get-docker/) and nothing else. The same image serves
+Linux, macOS and Windows, on x86-64 and ARM.
+
+Linux, macOS and WSL:
+
 ```bash
-make -C syn docker     # build the image, once
-make -C syn all        # everything; many hours
+syn/run.sh docker       # build the image, once; it downloads about 1.5 GB
+syn/run.sh selftest     # a small unit through all tools, about two minutes
+syn/run.sh all          # everything; many hours
 ```
 
-Or step by step. Every step starts where an interrupted one stopped.
+Windows, in PowerShell or the command prompt, with Docker Desktop set to Linux containers:
+
+```bat
+syn\run.cmd docker
+syn\run.cmd selftest
+syn\run.cmd all
+```
+
+`selftest` ends with `self-test: passed` if synthesis, place and route, timing, layout and design rules all work on
+this computer. It leaves the results of the chip alone.
+
+Or step by step: `syn/run.sh synth`, `syn/run.sh pnr-top` and so on. Every step starts where an interrupted one stopped.
 
 | Step | What it does | Result in `syn/build` |
 |---|---|---|
 | `ram` | SRAM macros with OpenRAM. Only runs if `syn/lib` is missing | `../lib` |
 | `synth` | gates; modules that didn't change come from a cache | `synth/out` |
 | `split` | blocks, their places, their share of the clock period. Starts anew if the netlist or its scripts have changed, and then deletes the old layouts | `blocks` |
+| `selftest` | a small unit through all tools | `selftest` |
 | `pnr`, `pnr-<block>`, `pnr-top` | place and route: the blocks, then the chip | `blocks/<block>/out` |
 | `budget` | new shares of the clock period, from the placed blocks; `pnr` calls it | `blocks/<block>/budget.tcl` |
+| `eco-<block>` | repairs a finished block that is a little too slow: stronger cells, and only their nets are routed again. The layout from before stays in `old_<date>` | `blocks/<block>/out` |
 | `sta` | timing of the whole chip | `sta` |
 | `drc` | layouts (GDS) and design rules | `blocks/<block>/out`, `drc` |
 | `report` | the tables and pictures | `report` |
 
-Variables: `PERIOD` (ns), `CPUS` and `MEM` (limits of one container), `NAME` (its name), `LAST` (last stage
-of place and route: `floorplan place opt cts groute route`). A block needs up to 4 GB of memory,
-`split` 8 GB.
+Variables stand behind the step, as in `syn/run.sh pnr-top PERIOD=2.2`: `PERIOD` (ns), `CPUS` (processors for one
+step, 4 by default), `LAST` (last stage of place and route: `floorplan place opt cts groute route`), `GOAL` (slack that
+`eco` has to reach, ns). The environment variable `DOCKER_OPTS` holds more options for `docker run`, such as
+`--memory 12g --name vg`. With a name, `docker stop vg` ends the run.
 
 `syn/build` is not part of the repository, `syn/lib` is: so nobody has to run OpenRAM again. To make
-the macros again, delete `syn/lib` and run `make -C syn ram`.
+the macros again, delete `syn/lib` and run `syn/run.sh openram`.
+
+### Memory
+
+A block needs up to 5 GB of memory, `split` and `budget` 8.5 GB. On macOS and Windows that must fit into the virtual
+machine of Docker:
+
+- Docker Desktop on macOS: Settings, Resources, Memory.
+- Docker Desktop on Windows with WSL 2: half of the computer's memory by default. For more, write
+  `[wsl2]` and `memory=12GB` into `%UserProfile%\.wslconfig`, then run `wsl --shutdown`.
+
+### Notes for each system
+
+- **Linux**: the results belong to the user who starts the script, not to root. That user must be allowed to use Docker.
+- **Windows**: `.gitattributes` keeps the line endings that the scripts need. A checkout from before that file existed has
+  to be made again. Docker reads and writes Windows folders slowly; a checkout inside WSL, with `run.sh`, is faster.
+
+### With make
+
+`make -C syn all` does the same as `run.sh all`. It needs `make`, `sed` and `awk` on the computer. Every step is then a
+container of its own, with the limits `CPUS` and `MEM` and the name `NAME`.
 
 ## How it works
 

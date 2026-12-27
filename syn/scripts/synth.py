@@ -460,6 +460,7 @@ def races(t):
     return n
 
 
+static = []      # a unit on its own may have none
 with open(f'{a.out}/{a.top}.v', 'w') as f:
     for m in used:
         t = renamed(best[m][2] + '/net.v')

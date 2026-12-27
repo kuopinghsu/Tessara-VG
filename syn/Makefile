@@ -1,6 +1,12 @@
 # syn/Makefile - from RTL to layout in Nangate 45 nm / FreePDK45, everything in Docker.
 #
+# Two ways to use it, with the same targets, variables and results:
+#   ./run.sh TARGET ..   Linux and macOS; on Windows: run.cmd TARGET ..   Needs only Docker: this file runs
+#                        in the image vg-pnr, and one container does all steps
+#   make TARGET ..       needs make, sed and awk as well: every step is a container of its own, with limits
+#
 #   make docker      build the image vg-pnr
+#   make selftest    a small unit through all tools, some minutes       -> build/selftest
 #   make ram         SRAM macros in lib/.  They are part of the repository: OpenRAM (image
 #                    vg-openram) only runs if a file in lib/ is missing
 #   make synth       gates: yosys + slang + ABC                         -> build/synth
@@ -17,48 +23,78 @@
 #   make report      timing, area, gate count, layout image             -> build/report
 #   make all         all of these
 #
-# PERIOD    clock period, ns                       CPUS, MEM   limits of one container
-# NAME      name of the container                  LAST        pnr stops behind this stage, without the chip
+# PERIOD    clock period, ns                       CPUS        processors for one step
+# LAST      pnr stops behind this stage, without the chip
+# MEM, NAME memory and name of the container of a step; run.sh and run.cmd take DOCKER_OPTS instead
 # MODE      sta: model (timing models of the blocks) or flat (all gates, needs MEM=12g)
 # Every step starts where an interrupted run stopped; `make clean` removes build/, not lib/.
+PERIOD  ?= 2.0
+# four, or all if there are fewer: Docker does not start with more than the computer has
+CPUS    ?= $(shell n=$$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4); if [ $$n -lt 4 ]; then echo $$n; else echo 4; fi)
+MEM     ?= 4600m
+DOCKER  ?= docker
+ifdef VG_IMAGE
+# In the image, started by run.sh or run.cmd: the steps run right here.  $(1) are variables for the script
+SHELL   := sh
+ROOT    :=
+BUILD   := /build
+LIB     := /sram
+PNR      = env PERIOD=$(PERIOD) THREADS=$(CPUS) $(1)
+else
 ROOT    := $(abspath ..)
 BUILD   ?= $(abspath build)
 LIB     := $(abspath lib)
-PERIOD  ?= 2.0
-CPUS    ?= 4
-MEM     ?= 4600m
-DOCKER  ?= docker
+# Linux: the results belong to the user instead of root, and SELinux lets the container read the folders.  Docker
+# without root (rootless) does the first by itself, and so does Docker Desktop on macOS and Windows.
+ifeq ($(shell uname -s),Linux)
+OWNER   := --security-opt label=disable $(if $(findstring rootless,$(shell $(DOCKER) info -f '{{.SecurityOptions}}' 2>/dev/null)),,--user $(shell id -u):$(shell id -g))
+endif
+RUN      = $(DOCKER) run --rm $(NAME:%=--name %) --network none --cpus $(CPUS) --memory $(MEM) $(OWNER) -e HOME=/tmp -e USER=vg \
+           -v "$(ROOT)/rtl:/rtl:ro" -v "$(CURDIR)/ram:/ram:ro" -v "$(CURDIR)/scripts:/scripts:ro" -v "$(BUILD):/build" -v "$(LIB):/sram" \
+           -e PERIOD=$(PERIOD) -e THREADS=$(CPUS)
+PNR      = $(RUN) $(addprefix -e ,$(1)) vg-pnr
+endif
 # tia 0.60 -> tia; ras 0.60/2 -> ras1 ras2
 BLOCKS  := $(shell awk '/^[a-z]/ && $$1 != "glue" && $$1 != "hub" {n = split($$2, u, "/"); if (n < 2) print $$1; else for (i = 1; i <= u[2]; i++) print $$1 i}' scripts/blocks.txt)
 RAMS    := $(shell sed -n 's/^\(vg_ram_[0-9x]*\) .*/\1/p' ram/macros.txt)
-ARCH    := linux/$(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-RUN      = $(DOCKER) run --rm $(NAME:%=--name %) --network none --cpus $(CPUS) --memory $(MEM) -v $(ROOT)/rtl:/rtl:ro \
-           -v $(CURDIR)/ram:/ram:ro -v $(CURDIR)/scripts:/scripts:ro -v $(BUILD):/build -v $(LIB):/sram \
-           -e PERIOD=$(PERIOD) -e THREADS=$(CPUS)
-PNR      = $(RUN) vg-pnr
 # packages first; the SRAM model of the RTL is replaced by the wrapper for the macros
 RTL     := /rtl/vg_rom_pkg.sv /rtl/vg_pkg.sv $(patsubst $(ROOT)/rtl/%,/rtl/%,$(filter-out %_pkg.sv %/vg_sram.sv,$(wildcard $(ROOT)/rtl/*.sv)))
 
 all: docker ram synth split pnr sta drc report
 
 docker:
-	$(DOCKER) build --platform $(ARCH) --target pnr -t vg-pnr docker
+ifdef VG_IMAGE
+	@echo "this is the image vg-pnr"
+else
+	$(DOCKER) build --target pnr -t vg-pnr docker
+endif
+
+selftest:
+	@mkdir -p $(BUILD)
+	$(PNR) sh /scripts/selftest.sh
 
 # files that are not there; the reports of the design rules are written last
 RAMLESS := $(strip $(foreach r,$(RAMS),$(foreach e,gds lef lib v sp drc.txt,$(if $(wildcard lib/$(r).$(e)),,$(r).$(e)))))
 ram:
 ifneq ($(RAMLESS),)
 	@echo "missing in lib/: $(RAMLESS)"
-	$(DOCKER) build --platform $(ARCH) --target openram -t vg-openram docker
+ifdef VG_IMAGE
+	@echo "OpenRAM makes them: ./run.sh openram, on Windows run.cmd openram"; exit 1
+else
+	$(DOCKER) build --target openram -t vg-openram docker
 	@mkdir -p $(BUILD)/openram lib
 	$(RUN) -e JOBS=3 -e OUT=/build/openram vg-openram sh /ram/gen.sh
+	$(MAKE) ram-views
+endif
+else
+	@echo "SRAM macros: lib/ is complete, OpenRAM does not run"
+endif
+# the macros of OpenRAM (build/openram), corrected and checked -> lib/
+ram-views:
 	$(PNR) python3 /ram/views.py /build/openram /sram
 	cp $(RAMS:%=$(BUILD)/openram/%.v) $(RAMS:%=$(BUILD)/openram/%.sp) lib/
 	for r in $(RAMS); do $(PNR) python3 /scripts/drc.py /sram/$$r.gds --out /build/openram/$$r.drc --jobs $(CPUS) || exit 1; done
 	cp $(RAMS:%=$(BUILD)/openram/%.drc.txt) lib/
-else
-	@echo "SRAM macros: lib/ is complete, OpenRAM does not run"
-endif
 
 synth: ram
 	@mkdir -p $(BUILD)/synth/out
@@ -98,12 +134,12 @@ pnr-%:
 	$(PNR) sh /scripts/pnr.sh $* $(LAST)
 
 eco-%:
-	$(RUN) $(GOAL:%=-e GOAL=%) vg-pnr sh /scripts/eco.sh $*
+	$(call PNR,$(GOAL:%=GOAL=%)) sh /scripts/eco.sh $*
 
 MODE    ?= model
 sta:
 	@mkdir -p $(BUILD)/sta
-	$(RUN) -e MODE=$(MODE) -e BLOCKS="$(BLOCKS)" vg-pnr sh -c 'cd /build/sta; [ ! -e $(MODE).txt ] || mv $(MODE).txt $(MODE).old; \
+	$(call PNR,MODE=$(MODE)) sh -c 'export BLOCKS="$(BLOCKS)"; cd /build/sta; [ ! -e $(MODE).txt ] || mv $(MODE).txt $(MODE).old; \
 	  sta -no_splash -exit /scripts/sta.tcl > $(MODE).log 2>&1; r=$$?; \
 	  grep -E "^===|^worst|^tns|Error" $(MODE).log; [ $$r = 0 ] || exit $$r; mv $(MODE).log $(MODE).txt'
 
@@ -115,4 +151,4 @@ report:
 
 clean:
 	rm -rf $(BUILD)
-.PHONY: all docker ram synth split split-new budget pnr sta drc report clean
+.PHONY: all docker selftest ram ram-views synth split split-new budget pnr sta drc report clean
