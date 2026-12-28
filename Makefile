@@ -1,31 +1,5 @@
 # Tessara-VG – Top-level Makefile
-#
-# Targets:
-#   make cts-setup       – get the Khronos conformance tests into sw/OpenVG-CTS (once, before the tests below)
-#   make cmodel-gen      – generate CTS answer files (RI + cmodel)
-#   make cmodel-compare  – compare all RI vs cmodel answers
-#   make cmodel-report   – generate summary report
-#   make cmodel-all      – full pipeline: gen + compare + report
-#   make cts             – alias for cmodel-all
-#   make rtl-test TEST=A10101  – run CTS tests on the RTL and the cmodel, answers must be identical
-#   make rtl-cts         – the same with the whole CTS
-#                          (BATCH=16, both: operations overlap, up to 16 in one command list;
-#                          TILED=1, both: the RTL has its buffers in the tiled memory layout)
-#                          (CHECKS=0, all RTL tests: without the assertions in the RTL, twice as fast)
-#   make rtl-format      – format the RTL with Verible (options in .verible-format.flags)
-#   make rtl-check       – lint the RTL, run its unit tests, examples and random tests
-#   make rtl-ddr5        – check the DDR5 model, then compare rows and tiles with DDR5 memory on the RTL
-#   make rtl-ramulator RAMULATOR=DIR  – the same with Ramulator 2 as the memory (rtl/README.md)
-#   make rtl-tiles       – matrix: tiles of ten shapes on several memories; RAMULATOR=DIR adds DDR4 and LPDDR5
-#   make freetype        – text from a font file through the FreeType adapter, on the cmodel (needs FreeType)
-#   make rtl-freetype    – the same on the RTL; the picture must be that of the cmodel
-#   make tiger           – draw the tiger with the RI, the cmodel and the RTL and compare the pictures
-#   make rtl-configs     – random tests on other sizes of caches, FIFOs and edge store
-#   make rtl-sizes       – benchmark: the full size of the core against the small one
-#                          (CONFIG=small, for every RTL target and tiger: the small core instead of the full one)
-#   make datasheet       – build docs/datasheet.pdf with Docker
-#   make clean           – remove all build artefacts
-#   make help            – show all targets
+# Run make help for the target list.
 
 .PHONY: cts-setup cmodel-gen cmodel-compare cmodel-report cmodel-all cts rtl-test rtl-cts rtl-format rtl-check rtl-configs rtl-sizes rtl-ddr5 rtl-ramulator rtl-tiles rtl-freetype freetype tiger datasheet clean help
 
@@ -53,7 +27,7 @@ export TILED
 # CONFIG=small: the small set of options in rtl/vg_pkg.sv, for every target with rtl- and for tiger
 CONFIG ?= full
 export CONFIG
-RTLJ := -j$(shell sysctl -n hw.ncpu 2>/dev/null || nproc)
+RTLJ = -j$(shell sysctl -n hw.ncpu 2>/dev/null || nproc)
 rtl-test:
 	@$(MAKE) -s $(RTLJ) -C testbench/cosim test TEST="$(TEST)" CFG="$(CFG)" BATCH=$(BATCH)
 
@@ -106,6 +80,35 @@ rtl-configs:
 rtl-sizes:
 	@$(MAKE) -s $(RTLJ) -C testbench/cosim sizes
 
+# Run the synthesis flow in Docker using the same entry points as syn/README.md.
+ifeq ($(OS),Windows_NT)
+SYN_RUN = cmd /d /c syn\run.cmd
+else
+SYN_RUN = sh syn/run.sh
+endif
+SYN_VARS := PERIOD CPUS LAST GOAL MODE JOBS SYNTHFLAGS
+SYN_ARGS = $(foreach var,$(filter $(SYN_VARS),$(.VARIABLES)),"$(var)=$($(var))")
+SYN_STEPS := ram synth split budget pnr sta drc report
+SYN_SETUP := syn-docker syn-selftest syn-openram
+
+.PHONY: syn syn-all $(SYN_SETUP) $(SYN_STEPS)
+syn: synth
+
+syn-all: syn-docker
+	$(SYN_RUN) all $(SYN_ARGS)
+
+$(SYN_SETUP): syn-%:
+	$(SYN_RUN) $* $(SYN_ARGS)
+
+$(SYN_STEPS):
+	$(SYN_RUN) $@ $(SYN_ARGS)
+
+pnr-%:
+	$(SYN_RUN) $@ $(SYN_ARGS)
+
+eco-%:
+	$(SYN_RUN) $@ $(SYN_ARGS)
+
 # The image contains asciidoctor-pdf (docs/Dockerfile); docs/ is mounted into the container
 DOCKER ?= docker
 datasheet: docs/datasheet.pdf
@@ -118,40 +121,64 @@ clean:
 	$(MAKE) -C testbench/cosim clean
 	$(MAKE) -C testbench/unit clean
 
+define MAKE_HELP
+Targets:
+  make cts-setup       Get the Khronos conformance tests into sw/OpenVG-CTS, once
+  make cmodel-gen      Generate CTS answer files (RI + cmodel)
+  make cmodel-compare  Score cmodel answers with the official CTS limits (STRICT=1: identical bytes;
+                       OFFICIAL=1: against the pictures of Khronos instead of those of the RI)
+  make cmodel-report   Generate summary report
+  make cmodel-all      Full pipeline: gen + compare + report
+  make cts             Alias for cmodel-all
+  make rtl-test TEST=A10101 [CFG="1 6"]
+                       Run CTS tests on the RTL (Verilator) and on the cmodel; the answer
+                       files must be identical. TEST: IDs or beginnings of IDs ("A1 G2").
+                       CFG: configs or all (default 1)
+  make rtl-cts         The same with all tests on all configs (CFG="1 6": only these)
+                       BATCH=16, for both: operations overlap, up to 16 in one command list
+                       TILED=1, for both: the RTL has its buffers in the tiled memory layout
+                       CHECKS=0, for all RTL tests: without the assertions in the RTL, faster
+  make rtl-format      Format the RTL with Verible, options in .verible-format.flags
+  make rtl-check       Lint the RTL, run its unit tests, the examples and random tests
+  make tiger [SIZE=512]
+                       Draw the tiger with the RI, the cmodel and the RTL; the last two must
+                       be identical. Pictures in build/tiger, side by side in compare.png
+  make freetype [FONT=file.ttf]
+                       Text from a font file through the FreeType adapter, on the cmodel;
+                       needs FreeType. Pictures in build/examples/freetype
+  make rtl-freetype    The same on the RTL; the picture must be identical
+  make rtl-configs     Random tests on the RTL with other cache, FIFO and edge store sizes
+  make rtl-sizes       Benchmark: the full size of the core against the small one
+                       CONFIG=small, for all RTL targets and tiger: the small core
+  make rtl-ddr5        Check the DDR5 model, then compare rows and tiles with DDR5 memory
+  make rtl-ramulator RAMULATOR=DIR
+                       The same with Ramulator 2 in DIR as the memory, see rtl/README.md
+  make rtl-tiles       Matrix of the times: tiles of ten shapes on four DDR5 memories;
+                       with RAMULATOR=DIR also on DDR4 and LPDDR5
+  make datasheet       Build docs/datasheet.pdf from docs/datasheet.adoc (needs Docker)
+  make clean           Remove C model and RTL build artefacts
+  make help            Show this help
+
+Synthesis and layout (Docker, see syn/README.md):
+  make syn-docker      Build the vg-pnr image before running individual steps
+  make syn-selftest    Run a small design through all tools
+  make syn [PERIOD=2.0]
+                       Synthesize the RTL to gates (alias: synth)
+  make syn-all         Build the image and run the full flow through the layout report
+  make ram             Check that the SRAM macros are available
+  make syn-openram     Regenerate the SRAM macros
+  make split           Partition and floorplan the synthesized design
+  make budget          Update timing budgets from placed blocks
+  make pnr [LAST=route]
+                       Place and route the blocks and assemble the chip
+  make pnr-<block>     Place and route one block from syn/build/blocks/list.txt
+  make pnr-top         Assemble and route the chip from routed blocks
+  make eco-<block>     Repair timing on a routed block (or use eco-top with an ECO file)
+  make sta [MODE=model]
+                       Run static timing analysis on the chip
+  make drc             Run layout design rule checks
+  make report          Generate the timing, area and layout report
+endef
+
 help:
-	@echo "Targets:"
-	@echo "  make cts-setup       Get the Khronos conformance tests into sw/OpenVG-CTS, once"
-	@echo "  make cmodel-gen      Generate CTS answer files (RI + cmodel)"
-	@echo "  make cmodel-compare  Score cmodel answers with the official CTS limits (STRICT=1: identical bytes;"
-	@echo "                       OFFICIAL=1: against the pictures of Khronos instead of those of the RI)"
-	@echo "  make cmodel-report   Generate summary report"
-	@echo "  make cmodel-all      Full pipeline: gen + compare + report"
-	@echo "  make cts             Alias for cmodel-all"
-	@echo "  make rtl-test TEST=A10101 [CFG=\"1 6\"]"
-	@echo "                       Run CTS tests on the RTL (Verilator) and on the cmodel; the answer"
-	@echo "                       files must be identical. TEST: IDs or beginnings of IDs (\"A1 G2\")."
-	@echo "                       CFG: configs or all (default 1)"
-	@echo "  make rtl-cts         The same with all tests on all configs (CFG=\"1 6\": only these)"
-	@echo "                       BATCH=16, for both: operations overlap, up to 16 in one command list"
-	@echo "                       TILED=1, for both: the RTL has its buffers in the tiled memory layout"
-	@echo "                       CHECKS=0, for all RTL tests: without the assertions in the RTL, faster"
-	@echo "  make rtl-format      Format the RTL with Verible, options in .verible-format.flags"
-	@echo "  make rtl-check       Lint the RTL, run its unit tests, the examples and random tests"
-	@echo "  make tiger [SIZE=512]"
-	@echo "                       Draw the tiger with the RI, the cmodel and the RTL; the last two must"
-	@echo "                       be identical. Pictures in build/tiger, side by side in compare.png"
-	@echo "  make freetype [FONT=file.ttf]"
-	@echo "                       Text from a font file through the FreeType adapter, on the cmodel;"
-	@echo "                       needs FreeType. Pictures in build/examples/freetype"
-	@echo "  make rtl-freetype    The same on the RTL; the picture must be identical"
-	@echo "  make rtl-configs     Random tests on the RTL with other cache, FIFO and edge store sizes"
-	@echo "  make rtl-sizes       Benchmark: the full size of the core against the small one"
-	@echo "                       CONFIG=small, for all RTL targets and tiger: the small core"
-	@echo "  make rtl-ddr5        Check the DDR5 model, then compare rows and tiles with DDR5 memory"
-	@echo "  make rtl-ramulator RAMULATOR=DIR"
-	@echo "                       The same with Ramulator 2 in DIR as the memory, see rtl/README.md"
-	@echo "  make rtl-tiles       Matrix of the times: tiles of ten shapes on four DDR5 memories;"
-	@echo "                       with RAMULATOR=DIR also on DDR4 and LPDDR5"
-	@echo "  make datasheet       Build docs/datasheet.pdf from docs/datasheet.adoc (needs Docker)"
-	@echo "  make clean           Remove all build artefacts"
-	@echo "  make help            Show this help"
+	@$(info $(MAKE_HELP))cd .
