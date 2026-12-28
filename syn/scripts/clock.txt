@@ -1,9 +1,16 @@
-# Clock trees that need something else than the others, found by trial:  <block> <option> <value>
+# Blocks that need something else than the others, found by trial:  <block> <option> <value>
 #   one_tree 1     SRAMs, clock gates and flip-flops hang on one tree.  Without it the tool builds two and holds one
 #                  back with delay buffers to line them up: in a big block with many SRAMs that missed by 0.1 ns.
 #   late_gates N   N buffers in front of the tree of the clock gates, whose enables get that much more time.
 #                  For a memory of latches: they wait for data from flip-flops with a later clock anyway.
+#   leaves B       buffers of kind B at the ends of the trees of gated clocks instead of the biggest one.
+#   density D      placement density.
+#                  Both for the FIFO in rop1, which has 128 words of 239 latches.  All its trees have the same shape,
+#                  so that 128 big buffers piled up in each of 20 places.  An eighth of the block was more than 85 %
+#                  full then, and the router did not get below 33,000 violations.
 ras2 one_tree 1
 shd3 late_gates 8
 rop1 one_tree 1
+rop1 density 0.62
+rop1 leaves BUF_X4
 tex8 one_tree 1

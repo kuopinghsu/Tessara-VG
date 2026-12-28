@@ -26,8 +26,19 @@ proc rc {} {
   # Before routing every wire counts as one of this layer.  The kit takes metal3, but where resistance
   # matters, in long wires, the router uses metal4 to metal7.
   set_wire_rc -signal -layer metal5
+  # The kit gives metal10 0.74 fF/um here, 7 times as much as metal9, which has the same width and spacing.  Its own
+  # extraction rules say 0.08 to 0.19.  With 0.74 every long wire of the chip would seem 2 to 4 ns late.
+  set_layer_rc -layer metal10 -resistance 3.75e-05 -capacitance 1.06e-01
 }
 proc constraints {} { source $::env(SDC) }
+proc block_option {name default} {
+  set f [open /scripts/clock.txt]
+  foreach l [split [read $f] "\n"] {
+    if {[lindex $l 0] eq $::top && [lindex $l 1] eq $name} { set default [lindex $l 2] }
+  }
+  close $f
+  return $default
+}
 # The database gets its name last: a run that is stopped in here leaves no stage that looks finished.
 proc done {stage} {
   write_db $::out/$stage.odb.part
@@ -379,7 +390,7 @@ if {[todo place] && $chip} {
   done place
 }
 if {[todo place] && !$chip} {
-  set_routing_layers -signal metal2-$maxlayer -clock metal4-$maxlayer
+  set_routing_layers -signal metal2-$maxlayer -clock [expr {$chip ? "metal7" : "metal4"}]-$maxlayer
   set_macro_extension 2
   buffer_ports   ;# before placement, because the edges of the block can be full of SRAMs
   # no padding for the others: the cells are so small that one site beside each would fill the block
@@ -390,7 +401,7 @@ if {[todo place] && !$chip} {
   set r [[ord::get_db_block] getDieArea]
   set mm2 [expr {double([$r dx]) * [$r dy] / ([[ord::get_db_block] getDbUnitsPerMicron] * 1000.0) ** 2}]
   set grid [expr {$mm2 > 2 ? {-bin_grid_count 512} : $mm2 > 1.5 ? {-bin_grid_count 256} : {}}]
-  global_placement -density [env DENSITY [expr {min($density + $tables, 0.8)}]] -timing_driven -routability_driven {*}$grid
+  global_placement -density [env DENSITY [block_option density [expr {min($density + $tables, 0.8)}]]] -timing_driven -routability_driven {*}$grid
   buffer_srams 60
   estimate_parasitics -placement
   repair_design -slew_margin 10 -cap_margin 10
@@ -403,12 +414,45 @@ if {[todo place] && !$chip} {
 }
 
 # ---- faster cells, buffers ------------------------------------------------------------------------
+# Chip: an output of a block that drives a heavy input of the next one directly.  repair_timing leaves such a wire alone when
+# the blocks are close together, although the last gate in the block is weak: it was chosen for a small load.
+proc buffer_outputs {} {
+  set b [ord::get_db_block]
+  set n 0
+  foreach p [find_timing_paths -path_delay max -group_path_count 5000 -endpoint_path_count 1 -slack_max 0] {
+    set t [$b findITerm [get_property [get_property $p endpoint] full_name]]
+    if {$t eq "NULL"} { continue }
+    set net [$t getNet]
+    set o [$net getFirstOutput]
+    if {$o eq "NULL" || ![[$o getInst] isBlock] || [info exists seen([$net getName])]} { continue }
+    set seen([$net getName]) 1
+    set c [odb::dbInst_create $b [[ord::get_db] findMaster BUF_X8] block_out$n]
+    set q [odb::dbNet_create $b block_out${n}_net]
+    set at [$o getBBox]
+    $o disconnect
+    $o connect $q
+    [$c findITerm A] connect $q
+    [$c findITerm Z] connect $net
+    $c setSourceType TIMING
+    $c setLocation [$at xMin] [$at yMin]
+    $c setPlacementStatus PLACED
+    incr n
+  }
+  puts "$n late outputs of blocks with a buffer behind them"
+  return $n
+}
 if {[todo opt]} {
   # the closed part has done its work, and check_placement would reject the tap cells in it
   foreach b [[ord::get_db_block] getBlockages] { odb::dbBlockage_destroy $b }
   estimate_parasitics -placement
   reserve 0.05
   repair_setup [env TNS 100]
+  if {$chip && [buffer_outputs]} {
+    global_connect
+    detailed_placement {*}$move
+    estimate_parasitics -placement
+    repair_setup [env TNS 100]
+  }
   reserve 0
   detailed_placement {*}$move
   if {!$chip} { improve_placement }
@@ -434,14 +478,6 @@ proc big_clocks {n} {
   return $nets
 }
 # clock.txt: blocks whose clock tree needs something else than the others
-proc clock_option {name default} {
-  set f [open /scripts/clock.txt]
-  foreach l [split [read $f] "\n"] {
-    if {[lindex $l 0] eq $::top && [lindex $l 1] eq $name} { set default [lindex $l 2] }
-  }
-  close $f
-  return $default
-}
 # n buffers in front of the tree of the clock gates (and of the SRAMs, if there are any)
 proc delay_gates {n} {
   set block [ord::get_db_block]
@@ -461,24 +497,45 @@ proc delay_gates {n} {
   }
   if {$n} { global_connect; puts "$n buffers in front of the clock gates" }
 }
+# The tool takes its biggest buffer for the ends of a tree, even for a dozen latches.  In a memory of latches the
+# trees of all words have the same shape, so that these buffers pile up in the same places.
+proc small_leaves {name} {
+  if {$name eq ""} { return }
+  set new [[ord::get_db] findMaster $name]
+  set n 0
+  foreach i [[ord::get_db_block] getInsts] {
+    if {![string match clkbuf_leaf_* [$i getName]] || [string match clkbuf_leaf_*_clk [$i getName]]} { continue }
+    if {[llength [[[$i findITerm Z] getNet] getITerms]] > 21 || [[$i getMaster] getWidth] <= [$new getWidth]} { continue }
+    if {![$i swapMaster $new]} { puts "[$i getName]: can't become $name"; exit 1 }
+    incr n
+  }
+  puts "$n buffers at the ends of small clock trees are $name now"
+}
 if {[todo cts]} {
-  if {!$chip} { repair_clock_inverters }
-  clock_tree_synthesis -buf_list {CLKBUF_X3 BUF_X8 BUF_X16} -root_buf BUF_X16 -sink_clustering_enable \
-    -apply_ndr none -clk_nets [big_clocks 40] {*}[expr {[clock_option one_tree 0] ? "-no_insertion_delay" : ""}]
-  delay_gates [clock_option late_gates 0]
-  set_propagated_clock [all_clocks]
-  detailed_placement {*}$move
-  estimate_parasitics -placement
-  repair_clock_nets
-  detailed_placement {*}$move
-  estimate_parasitics -placement
+  if {$chip} {
+    set_wire_rc -clock -layer metal8
+    source /scripts/chip_clock.tcl
+    chip_clock $move
+  } else {
+    repair_clock_inverters
+    clock_tree_synthesis -buf_list {CLKBUF_X3 BUF_X8 BUF_X16} -root_buf BUF_X16 -sink_clustering_enable \
+      -apply_ndr none -clk_nets [big_clocks 40] {*}[expr {[block_option one_tree 0] ? "-no_insertion_delay" : ""}]
+    small_leaves [block_option leaves ""]
+    delay_gates [block_option late_gates 0]
+    set_propagated_clock [all_clocks]
+    detailed_placement {*}$move
+    estimate_parasitics -placement
+    repair_clock_nets
+    detailed_placement {*}$move
+    estimate_parasitics -placement
+  }
   # The clock gates have moved to their latches.  The gates in front of them have long wires now, and many
   # are the weakest of their kind.
   repair_design -slew_margin 10 -cap_margin 10
   detailed_placement {*}$move
   estimate_parasitics -placement
   report_clock_skew
-  io_latency
+  if {!$chip} { io_latency }
   reserve 0.03
   repair_setup 100
   reserve 0
@@ -491,26 +548,86 @@ if {[todo cts]} {
 }
 
 # ---- routing: tracks here, wires in route.tcl -----------------------------------------------------
+# A wire next to a wide power stripe has to keep a distance of 0.9 um (metal7) or 1.5 um.  The global router does not
+# know that, and it promises about 800 tracks of metal8 that don't exist, so they are closed while it runs.
+# The widths are measured: with them the router counts as many free tracks as the rules leave.
+proc block_beside_power {grow} {
+  set block [ord::get_db_block]
+  set made {}
+  foreach net [$block getNets] {
+    if {[$net getSigType] ni {POWER GROUND}} { continue }
+    foreach w [$net getSWires] {
+      foreach s [$w getWires] {
+        if {[$s isVia] || ![dict exists $grow [[$s getTechLayer] getName]]} { continue }
+        set l [$s getTechLayer]
+        set g [expr {round([dict get $grow [$l getName]] * [$block getDbUnitsPerMicron])}]
+        lassign [expr {[$l getDirection] eq "HORIZONTAL" ? [list 0 $g] : [list $g 0]}] gx gy
+        lappend made [odb::dbObstruction_create $block $l [expr {[$s xMin] - $gx}] [expr {[$s yMin] - $gy}] \
+          [expr {[$s xMax] + $gx}] [expr {[$s yMax] + $gy}]]
+      }
+    }
+  }
+  return $made
+}
+# In the chip a wire of 2.9 mm that landed on metal3 took 2.4 ns.  -resistance_aware would avoid that, but with it the
+# router fills the thick layers beyond their tracks.  So it goes without, and only wires that would be late get the
+# thick layers: the router has layers of its own for clocks, and while it runs these nets are clocks.
+proc wires_below {slack um} {
+  set found {}
+  foreach net [[ord::get_db_block] getNets] {
+    if {[$net getSigType] ne "SIGNAL"} { continue }
+    set b [$net getTermBBox]
+    if {[$b xMax] - [$b xMin] + [$b yMax] - [$b yMin] < $um * [[ord::get_db_block] getDbUnitsPerMicron]} { continue }
+    foreach t [$net getITerms] {
+      set s [get_property [get_pins "[[$t getInst] getName]/[[$t getMTerm] getName]"] slack_max]
+      if {[string is double -strict $s] && $s < $slack} { lappend found $net; break }
+    }
+  }
+  return $found
+}
 if {[todo groute]} {
   # The clock tree asks for double spacing.  With thousands of small gated clocks that is too much,
   # and the router counts wrongly when it drops the rule of a net in order to remove congestion.
   foreach net [[ord::get_db_block] getNets] {
     if {[$net getNonDefaultRule] ne "NULL"} { $net setNonDefaultRule NULL }
   }
-  set_routing_layers -signal metal2-$maxlayer -clock metal4-$maxlayer
+  set_routing_layers -signal metal2-$maxlayer -clock [expr {$chip ? "metal7" : "metal4"}]-$maxlayer
+  set beside [expr {$chip ? [block_beside_power {metal7 1.0 metal8 1.6 metal9 1.1}] : {}}]
   # -resistance_aware: long wires go to the thick layers.  Else a wire of 1 mm can land on metal3,
   # where it is 0.15 ns slower than the steps before have assumed.
-  # part of the tracks held back for pins and vias: on metal2 and metal3, and above
-  foreach {low high} {0.5 0.25  0.4 0.15  0.3 0.1} {
-    set_global_routing_layer_adjustment metal2-metal3 $low
-    set_global_routing_layer_adjustment metal4-$maxlayer $high
-    set failed [catch {global_route -congestion_iterations 15 -resistance_aware -verbose} message]
-    puts "=== global routing, $low and $high of the tracks held back: [expr {$failed ? $message : {no overflow}}]"
-    if {!$failed} { break }
+  set way [expr {$chip ? "" : "-resistance_aware"}]
+  set thick {}
+  if {$chip} {
+    set_wire_rc -signal -layer metal4
+    estimate_parasitics -placement
+    set thick [wires_below 0.10 300]
+    set_wire_rc -signal -layer metal5
   }
-  if {$failed} { exit 1 }
-  estimate_parasitics -global_routing
-  report "global routing"
+  for {set round 1} {1} {incr round} {
+    foreach net $thick { $net setSigType CLOCK }
+    # part of the tracks held back for pins and vias: on metal2 and metal3, and above
+    # In the chip only the least: the channels between the blocks are its bottleneck, and it has few pins and vias.
+    foreach {low high} [expr {$chip ? {0.3 0.1} : {0.5 0.25  0.4 0.15  0.3 0.1}}] {
+      set_global_routing_layer_adjustment metal2-metal3 $low
+      set_global_routing_layer_adjustment metal4-$maxlayer $high
+      # The thick layers of the chip have 1 or 2 tracks per cell of the router (metal9, metal10), or 3 to 4: holding
+      # back a part takes a whole one.
+      if {$chip} { set_global_routing_layer_adjustment metal7-metal10 0 }
+      set failed [catch {global_route -congestion_iterations 15 {*}$way -verbose} message]
+      puts "=== global routing, $low and $high of the tracks held back: [expr {$failed ? $message : {no overflow}}]"
+      if {!$failed} { break }
+    }
+    foreach net $thick { $net setSigType SIGNAL }
+    if {$failed} { exit 1 }
+    estimate_parasitics -global_routing
+    report "global routing"
+    if {!$chip || [worst_slack -max] >= 0 || $round == 3} { break }
+    set new 0
+    foreach net [wires_below 0.03 0] { if {$net ni $thick} { lappend thick $net; incr new } }
+    puts "=== round $round: $new more wires get the thick layers, [llength $thick] in all"
+    if {!$new} { break }
+  }
+  foreach o $beside { odb::dbObstruction_destroy $o }
   if {!$chip && [worst_slack -max] < -0.005} {   ;# open latches have a slack of 0
     # The detours are known now.  Only nets that change are routed again.  That can cost more than the repair gains:
     # then the block stays as it was.

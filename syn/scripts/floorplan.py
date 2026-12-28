@@ -13,6 +13,8 @@ A line "middle A um" limits the height between the rows of SRAMs in A: the rows 
 the cells and the rest of the height stays empty above them.  "swap A X Y" exchanges two SRAMs of A.
 "beside A left" (or right) puts the columns of SRAMs in A all at that side, for a block with many ports
 at the other one: registers that belong to ports behind SRAMs end up in the gaps between the SRAMs.
+"move DX DY A B .." moves finished blocks by um to make a channel wider, and the chip grows with them.
+Their ports stay, so their layouts stay valid.
 A line "later PORTS ns" is for budget.py: the block that drives these ports gets more time.
 
 In a block the SRAMs stand around the cells: rows at the bottom and at the top, and columns at the left
@@ -262,7 +264,7 @@ def ok(e):
     return True
 
 
-keep = [l for l in lines if l.startswith(('#', 'border', 'wider', 'middle', 'beside', 'swap', 'later'))]
+keep = [l for l in lines if l.startswith(('#', 'border', 'wider', 'middle', 'beside', 'swap', 'later', 'move'))]
 expr = [t for l in lines if l not in keep for t in l.split()]
 if sorted(t for t in expr if t in blk) != sorted(blk) or not ok(expr):
     if not a.search:
@@ -402,6 +404,21 @@ for n, b in blk.items():
         f.write('proc place_ports {} {\n' + ''.join(cmd) + '}\n')
     print(f'{n:4s} {b.w:5.0f} x {b.h:5.0f} um at {b.x:5.0f},{b.y:5.0f}; {len(b.mac):2d} SRAMs; cells fill '
           f'{fill * 100:3.0f} % of the rest; middle {b.middle:5.0f} x {b.free[1] - b.free[0]:5.0f} um; ports ' + ' '.join(info))
+
+edge = [die[0] - max(b.x + b.w for b in blk.values()), die[1] - max(b.y + b.h for b in blk.values())]
+for _, dx, dy, *ns in [l.split() for l in keep if l.startswith('move')]:
+    dx, dy = round(float(dx) / (SX * 20)) * SX * 20, round(float(dy) / (SY * 2)) * SY * 2
+    for n in ns:
+        blk[n].x += dx
+        blk[n].y += dy
+    for n, p in where:
+        if n in ns:
+            where[n, p] = (where[n, p][0] + dx, where[n, p][1] + dy)
+die = (up(max(b.x + b.w for b in blk.values()) + edge[0], SX * 20), up(max(b.y + b.h for b in blk.values()) + edge[1], SY * 2))
+for n, b in blk.items():
+    for o, c in blk.items():
+        if n < o and dist(b, c) < CH / 2:
+            sys.exit(f'move: only {dist(b, c):.0f} um between {n} and {o}')
 
 os.makedirs(a.dir + '/top', exist_ok=True)
 with open(a.dir + '/top/fp.tcl', 'w') as f:

@@ -120,6 +120,8 @@ The chip has 2.8 million cells. An ordinary computer can't route that as a whole
    SRAMs, both for slow paths that start or end at an SRAM: a block with much free space would else have its
    SRAMs far from the logic. `beside A left` (or `right`) puts all SRAMs of block A at that side.
    `wider A um` lets a block at the right edge of the chip grow outwards; the others stay where they are.
+   `move DX DY A B ..` moves blocks in the chip to make a channel wider. Their ports stay, so finished layouts stay valid:
+   only the chip has to be assembled again.
 5. `scripts/budget.py` gives every port its share of the clock period. A block gets time for its gates and
    0.4 ns more for wires and port buffers, so a block that only passes a signal on has enough as well.
    `later PORTS ns` in `chip.txt` corrects a share by hand: the block that drives these ports gets more time and
@@ -144,19 +146,35 @@ A free part of a block above its SRAMs (`middle` in `chip.txt`) is closed to cel
 
 The clock gets a tree, and so does every gated clock with more than 40 latches; the many small ones are driven
 by their clock gate alone. The tree moves clock gates to their latches, which leaves long wires in front of them, so slow
-signals are repaired once more behind it. Global routing first holds back half of the tracks on metal2 and metal3 and a quarter
-above. If the wires don't fit, it tries again with less held back, twice at most. A block that is too slow
+signals are repaired once more behind it. In a block global routing first holds back half of the tracks on metal2
+and metal3 and a quarter above. If the wires don't fit, it tries again with less held back, twice at most. In the chip it starts
+with the least, because the channels are its bottleneck. On its thick layers nothing is held back, but the tracks
+beside the wide power stripes are closed, which the design rules forbid and the router does not know. The kit's
+quick value for the capacitance of metal10 is 4 to 9 times what its own extraction rules say, so the flow uses that
+of metal9 for the estimates; the final timing comes from the extraction. A block that is too slow
 once the detours of its wires are known is repaired again, and the changed nets get new routes. If that makes it slower,
 the state before the repair counts. Long wires go to the upper layers, because their resistance decides how fast they are.
 
-`scripts/clock.txt` has settings for blocks whose clock tree needs something else than the others. `one_tree`: by itself
+`scripts/clock.txt` has settings for blocks that need something else than the others. `one_tree`: by itself
 the tool builds one tree for SRAMs and clock gates and another one for flip-flops, and holds one of them back to line them
 up. In the big block with 64 SRAMs that missed by 0.1 ns, so there everything hangs on one tree; in two others that gained
 0.01 ns, and five more came out the same or slower. `late_gates`: some buffers in front of the clock gates give their
-enables more time.
+enables more time. `density` and `leaves`: cells are placed
+further apart, and the clock trees end in smaller buffers. In a big memory of latches the trees of all words have the same
+shape, and their buffers would otherwise pile up so much that the block can't be routed.
 
-The model of a finished block says how long its clock takes to the flip-flops, and the clock tree of the chip lines the
-blocks up by that. The timing of the ports was computed with the same number (`model_latency` in `pnr.tcl`).
+The model of a finished block says how long its clock takes to the flip-flops (`model_latency` in `pnr.tcl`), and
+`scripts/chip_clock.tcl` builds the clock tree of the chip by that: it divides the blocks in halves until one is left, and
+gives every block as many buffers more as it takes to let the clock arrive at all flip-flops together. The tool's own
+tree builder left 0.65 ns between the first block and the last one.
+
+The ports of the chip are timed against a clock `io` that is as late as the clock at the flip-flops. That assumes that the
+logic around the core has a clock tree of the same length. Without that, the delay of the tree would count
+against every output and in favour of every input.
+
+Block outputs on a path that is too slow get a strong buffer right behind them in the chip (`buffer_outputs`). The
+configuration registers have four clocks to reach the other blocks, because they only change while the engine that reads them is idle; the
+chip needs that exception as well as the blocks (`quiet.txt`, `QUIET_DIR` in `vg_top.sdc`).
 
 Detailed routing makes wires longer than global routing expects, and blocks came out up to 0.15 ns slower than their
 estimate. So all steps up to the router keep 0.07 ns of the clock period free (`ROUTE_RESERVE`). The last report, with

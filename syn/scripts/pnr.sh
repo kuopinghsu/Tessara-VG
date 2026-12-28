@@ -8,7 +8,7 @@ d=$B/$b
 mkdir -p "$d/out"
 export NETLIST=$d/net.v OUT=$d/out FLOORPLAN=$d/fp.tcl LAST=${2:-route}
 if [ "$b" = top ]; then
-  export TOP=vg_top SDC=/scripts/vg_top.sdc MAXLAYER=metal10 DENSITY=${DENSITY:-0.4}
+  export TOP=vg_top SDC=/scripts/vg_top.sdc QUIET_DIR=$B MAXLAYER=metal10 DENSITY=${DENSITY:-0.4}
   MACROS=""
   for l in "$B"/*/out/*.lib; do
     n=$(basename "$l" .lib)

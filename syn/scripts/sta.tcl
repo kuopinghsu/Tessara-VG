@@ -24,8 +24,14 @@ if {$mode eq "flat"} {
   close $f
   set ::env(STATIC_CELLS) /build/sta/static.txt
 }
+if {$mode ne "flat"} { set ::env(QUIET_DIR) $b }
 source /scripts/vg_top.sdc
-set_propagated_clock [all_clocks]
+set_propagated_clock [get_clocks clk]
+# the ports: the outside is behind a clock tree as long as this one
+set f [open $b/top/out/groute.sdc]
+if {![regexp {set_clock_latency ([0-9.]+) \[get_clocks \{io\}\]} [read $f] - ns]} { puts "Error: no clock delay of the ports"; exit 1 }
+close $f
+set_clock_latency $ns [get_clocks io]
 if {$mode eq "flat"} { foreach n $::env(BLOCKS) { read_spef -path vg_top_$n $b/$n/out/$n.spef } }
 read_spef $b/top/out/vg_top.spef
 puts "=== $mode"
