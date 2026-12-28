@@ -146,11 +146,22 @@ for b in a.blocks + ['top']:
         i = json.load(open(f'{B}/{b}/info.json'))
         r['cells'], r['macros'], r['ports'] = i['cells'], len(i['macros']), i['ports']
     res['blocks'][b] = r
-sta = [p for p in (a.build + '/sta/flat.txt', a.build + '/sta/model.txt') if os.path.exists(p)]
-sta = read(max(sta, key=os.path.getmtime)) if sta else ''          # the newer one
-if sta:
-    res['chip sta'] = {'setup': last(r'worst slack max (-?[\d.]+)', sta), 'hold': last(r'worst slack min (-?[\d.]+)', sta),
-                       'tns': last(r'tns max (-?[\d.]+)', sta)}
+# The whole chip: with the gates of all blocks (sta_groups.py), or with their timing models.  Results from before the
+# last layout don't count.
+chip = B + '/top/out/vg_top.lib'
+for name, p in (('gates', 'groups'), ('gates', 'flat'), ('models', 'model')):
+    p = f'{a.build}/sta/{p}.txt'
+    if name in res.get('chip', {}) or not (os.path.exists(p) and os.path.exists(chip)):
+        continue
+    if os.path.getmtime(p) < os.path.getmtime(chip):
+        continue
+    t = read(p)
+    if p.endswith('groups.txt'):
+        v = [last(k + r' (-?[\d.]+) ns', t) for k in ('setup', 'hold')]
+    else:
+        v = [last(f'worst slack {k} (-?[\\d.]+)', t) for k in ('max', 'min')]
+    res.setdefault('chip', {})[name] = {'setup': v[0], 'hold': v[1]}
+res['rtl'] = read(B + '/rtl.txt').strip()
 json.dump(res, open(a.out + '/report.json', 'w'), indent=1)
 
 # ---- text -----------------------------------------------------------------------------------------------
@@ -158,6 +169,8 @@ f3 = lambda v: '-' if v is None else f'{v:.3f}'
 num = lambda v, k=1.0, n=0: '-' if v is None else f'{v * k:,.{n}f}'
 o = [f'# vg_top in Nangate 45 nm\n\nGoal: {1000 / a.period:.0f} MHz ({a.period} ns), typical corner (1.1 V, 25 °C). '
      f'Written {time.strftime("%Y-%m-%d %H:%M")} by `make -C syn report`.\n']
+if res['rtl']:
+    o.append(f'RTL: {res["rtl"]}\n')
 if 'synthesis' in res:
     s = res['synthesis']
     o.append('## Synthesis\n\n| | |\n|---|---:|')
@@ -174,7 +187,10 @@ for b, r in res['blocks'].items():
     o.append(f'| {"chip" if b == "top" else b} | {size} | {num(r.get("cells"))} | {r.get("macros", "")} | '
              f'{num(r.get("utilisation"))} % | {f3(r.get("setup"))} | {f3(r.get("hold"))} | {num(r.get("power"), 1000)} | '
              f'{num(r.get("drc"))} |')
-worst = [r['setup'] for r in list(res['blocks'].values()) + [res.get('chip sta', {})] if r.get('setup') is not None]
+for name, r in res.get('chip', {}).items():
+    o.append(f'\nThe chip in OpenSTA with {"all gates and wires" if name == "gates" else "the timing models of the blocks"}: '
+             f'setup {f3(r["setup"])} ns, hold {f3(r["hold"])} ns.')
+worst = [r['setup'] for r in [*res['blocks'].values(), *res.get('chip', {}).values()] if r.get('setup') is not None]
 if worst:
     w = min(worst)
     o.append(f'\nWorst setup slack of what is finished: {w:.3f} ns, so {1000 / (a.period - w):.0f} MHz.')

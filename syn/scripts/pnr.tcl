@@ -31,10 +31,11 @@ proc rc {} {
   set_layer_rc -layer metal10 -resistance 3.75e-05 -capacitance 1.06e-01
 }
 proc constraints {} { source $::env(SDC) }
-proc block_option {name default} {
+proc block_option {name default {block ""}} {
+  if {$block eq ""} { set block $::top }
   set f [open /scripts/clock.txt]
   foreach l [split [read $f] "\n"] {
-    if {[lindex $l 0] eq $::top && [lindex $l 1] eq $name} { set default [lindex $l 2] }
+    if {[lindex $l 0] eq $block && [lindex $l 1] eq $name} { set default [lindex $l 2] }
   }
   close $f
   return $default
@@ -621,27 +622,6 @@ if {[todo cts]} {
 }
 
 # ---- routing: tracks here, wires in route.tcl -----------------------------------------------------
-# A wire next to a wide power stripe has to keep a distance of 0.9 um (metal7) or 1.5 um.  The global router does not
-# know that, and it promises about 800 tracks of metal8 that don't exist, so they are closed while it runs.
-# The widths are measured: with them the router counts as many free tracks as the rules leave.
-proc block_beside_power {grow} {
-  set block [ord::get_db_block]
-  set made {}
-  foreach net [$block getNets] {
-    if {[$net getSigType] ni {POWER GROUND}} { continue }
-    foreach w [$net getSWires] {
-      foreach s [$w getWires] {
-        if {[$s isVia] || ![dict exists $grow [[$s getTechLayer] getName]]} { continue }
-        set l [$s getTechLayer]
-        set g [expr {round([dict get $grow [$l getName]] * [$block getDbUnitsPerMicron])}]
-        lassign [expr {[$l getDirection] eq "HORIZONTAL" ? [list 0 $g] : [list $g 0]}] gx gy
-        lappend made [odb::dbObstruction_create $block $l [expr {[$s xMin] - $gx}] [expr {[$s yMin] - $gy}] \
-          [expr {[$s xMax] + $gx}] [expr {[$s yMax] + $gy}]]
-      }
-    }
-  }
-  return $made
-}
 if {[todo groute]} {
   # The clock tree asks for double spacing.  With thousands of small gated clocks that is too much,
   # and the router counts wrongly when it drops the rule of a net in order to remove congestion.
@@ -649,7 +629,8 @@ if {[todo groute]} {
     if {[$net getNonDefaultRule] ne "NULL"} { $net setNonDefaultRule NULL }
   }
   set_routing_layers -signal metal2-$maxlayer -clock [expr {$chip ? "metal7" : "metal4"}]-$maxlayer
-  set beside [expr {$chip ? [block_beside_power {metal7 1.0 metal8 1.6 metal9 1.1}] : {}}]
+  if {$chip} { source /scripts/chip_power.tcl }
+  set beside [expr {$chip ? [block_beside_power] : {}}]
   # -resistance_aware: long wires go to the thick layers.  Else a wire of 1 mm can land on metal3,
   # where it is 0.15 ns slower than the steps before have assumed.  In the chip the router would fill these layers beyond
   # their tracks, so there only the clock and the 2 % of the nets with the least slack get them.
@@ -740,6 +721,12 @@ read_spef $out/$top.spef
 set_clock_uncertainty -setup [env UNCERTAINTY 0.05] [all_clocks]
 puts "=== timing after routing, extracted wires"
 report_worst_slack -max
+if {$chip} {
+  source /scripts/chip_clock.tcl
+  ports_clock
+  write_sdc -no_timestamp $out/final.sdc     ;# sta.tcl takes the clock of the ports from here
+  report_worst_slack -max
+}
 report_worst_slack -min
 report_tns
 report_wns

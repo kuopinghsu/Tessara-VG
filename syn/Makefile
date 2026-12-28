@@ -16,7 +16,7 @@
 #   make pnr         floorplan, placement, clock tree, routing: all blocks, then the chip.  Behind the
 #                    placement every block gets a new share of the clock period (make budget)
 #   make pnr-<b>     one block (names: build/blocks/list.txt), or  make pnr-top
-#   make eco-<b>     repair of a finished block that misses its timing by a little: stronger cells on the
+#   make eco-<b>     repair of a finished block (or "top", the chip) that misses its timing by a little: stronger cells on the
 #                    failing paths, and only their nets are routed again (GOAL: slack to reach, ns)
 #   make sta         timing of the whole chip                           -> build/sta
 #   make drc         design rules of all layouts                        -> build/drc
@@ -26,7 +26,9 @@
 # PERIOD    clock period, ns                       CPUS        processors for one step
 # LAST      pnr stops behind this stage, without the chip
 # MEM, NAME memory and name of the container of a step; run.sh and run.cmd take DOCKER_OPTS instead
-# MODE      sta: model (timing models of the blocks) or flat (all gates, needs MEM=12g)
+# MODE      sta: groups (all gates, some blocks at a time), model (timing models of the blocks) or flat (all gates at
+#           once, needs MEM=16g)
+# JOBS      sta with MODE=groups: how many groups at once, each needs about 3 GB
 # Every step starts where an interrupted run stopped; `make clean` removes build/, not lib/.
 PERIOD  ?= 2.0
 # four, or all if there are fewer: Docker does not start with more than the computer has
@@ -101,6 +103,7 @@ synth: ram
 	$(PNR) python3 /scripts/synth.py --rtl $(RTL) /ram/vg_sram_45.sv /ram/vg_ram_bb.sv --top vg_top --period $(PERIOD) \
 	  --macros $(RAMS:%=/sram/%.lib) --work /build/synth --out /build/synth/out --jobs $(CPUS) \
 	  --recipes r1,s8,k8 --goal 0.45 $(SYNTHFLAGS)
+	@echo "commit $$(git describe --always --dirty --exclude '*' 2>/dev/null || echo unknown)" > $(BUILD)/synth/rtl.txt   # for the report
 
 # the timing models of whole units need more memory than a block; MEM=... on the command line wins
 split-new budget: MEM = 8500m
@@ -116,6 +119,7 @@ split-new:
 	$(PNR) python3 /scripts/shortcut.py /build/blocks
 	$(PNR) python3 /scripts/floorplan.py /build/blocks
 	$(PNR) python3 /scripts/budget.py /build/blocks --jobs 3
+	cp $(BUILD)/synth/rtl.txt $(BUILD)/blocks/rtl.txt
 	$(SPLITSUM) > $(BUILD)/blocks/split.sum
 
 # new shares of the clock period, from the blocks behind placement and repair
@@ -138,11 +142,18 @@ eco-%:
 	$(call PNR,$(GOAL:%=GOAL=%)) sh /scripts/eco.sh $*
 
 MODE    ?= model
+JOBS    ?= 2
+ifeq ($(MODE),groups)
+sta:
+	@mkdir -p $(BUILD)/sta
+	$(call PNR,JOBS=$(JOBS)) python3 /scripts/sta_groups.py /build $(BLOCKS)
+else
 sta:
 	@mkdir -p $(BUILD)/sta
 	$(call PNR,MODE=$(MODE)) sh -c 'export BLOCKS="$(BLOCKS)"; cd /build/sta; [ ! -e $(MODE).txt ] || mv $(MODE).txt $(MODE).old; \
 	  sta -no_splash -exit /scripts/sta.tcl > $(MODE).log 2>&1; r=$$?; \
 	  grep -E "^===|^worst|^tns|Error" $(MODE).log; [ $$r = 0 ] || exit $$r; mv $(MODE).log $(MODE).txt'
+endif
 
 drc:
 	$(PNR) sh /scripts/drc_all.sh $(BLOCKS) top

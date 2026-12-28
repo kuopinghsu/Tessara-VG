@@ -214,7 +214,7 @@ module vg_resolve
 `ifdef VG_ASSERT
   // ---- checks: see vg_assert.svh ----------------------------------------------------------------
   `VG_CHK(a_start, start |-> !busy, "the last area is still in work")
-  `VG_CHK(a_max, start |-> cx1 <= XW'(MAX_DIM) && cy1 <= XW'(MAX_DIM), "area is too large")
+  `VG_CHK(a_max, start |-> cx1 <= cfg.w && cy1 <= cfg.h, "area is larger than the surface")
   `VG_CHK(a_stable, busy |-> $stable({cx0, cy0, cx1, cy1, cfg.cov_addr, cfg.cov_stride, cfg.cov_tl,
                                       cfg.smp_n}), "a register changes")
   `VG_HOLD(a_rq, rq_v, rq_r, rq_a)

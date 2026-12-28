@@ -26,9 +26,10 @@ while read -r name params; do
     case $params in *VG_SMALL*) rqd=2 wqd=8 ;; esac
     case $params in *-GRQD=*) rqd=${params##*-GRQD=} rqd=${rqd%% *} ;; esac
     case $params in *-GWQD=*) wqd=${params##*-GWQD=} wqd=${wqd%% *} ;; esac
-    if VG_SIM_RQD=$rqd VG_SIM_WQD=$wqd ./run.sh fuzz "$b/$name/rtl/cosim" "$n" "$seed" > "$b/$name.log" 2>&1 &&
+    export VG_SIM_RQD=$rqd VG_SIM_WQD=$wqd
+    if ./run.sh fuzz "$b/$name/rtl/cosim" "$n" "$seed" > "$b/$name.log" 2>&1 &&
         ./run.sh overlap "$b/$name/rtl/cosim" "$n" "$seed" >> "$b/$name.log" 2>&1 &&
-        VG_SIM_RQD=$rqd VG_SIM_WQD=$wqd ./run.sh tiled "$b/$name/rtl/cosim" "$n" "$seed" >> "$b/$name.log" 2>&1; then v="0 different"; else v="FAILED, see $b/$name.log"; r=1; fi
+        ./run.sh tiled "$b/$name/rtl/cosim" "$n" "$seed" >> "$b/$name.log" 2>&1; then v="0 different"; else v="FAILED, see $b/$name.log"; r=1; fi
     echo "$name: $(awk '/compared with/ { k += $3 } END { print k + 0 }' "$b/$name.log") operations, $v   ($params)"
 done < "$b/list"
 exit $r

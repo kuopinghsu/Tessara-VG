@@ -63,6 +63,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 #include "ddr5.h"
 extern "C" {
@@ -158,7 +159,9 @@ struct sim_t {
             if (!ctx.errorCount() && !ctx.gotError()) return;   // else: the message of the check stands above; no result is valid
             fprintf(stderr, "vg_sim: FAILED, a check in the RTL, operation %ld\n", op); fflush(nullptr); _Exit(4);
         };
-        checks(); flush(); checks();
+        // The last batch.  This is called at the end of the program, when the thread's own buffers of Verilator for
+        // messages are gone already: a new thread has new ones.
+        std::thread([&] { checks(); flush(); checks(); }).join();
         if (stats) fclose(stats);
 #ifdef VG_PROF
         print_totals();

@@ -38,8 +38,8 @@ module unit_tex import vg_pkg::*; #(parameter int CLINE = OPT_TC_LINE, CWAYS = O
   int hc = 0;
   always @(posedge clk) begin
     hc <= vo && ro || go ? 0 : hc + 1;
-    if (hc == 20000) $display("bsy %b w_act %b nc %0d g_v %b t_v %b i_v %b b_v %b d_v %b a_v %b ewp %0d erp %0d e_ri %b e_vo %b st0 %0d st1 %0d", u_t.bsy, u_t.w_act, u_t.w_nc,
-      u_t.g_v, u_t.t_v, u_t.i_v, u_t.b_v, u_t.d_v, u_t.a_v, u_t.ewp, u_t.erp, u_t.e_ri, u_t.e_vo, u_t.g_e[0].u_e.st, u_t.g_e[1].u_e.st);
+    if (hc == 20000) $display("bsy %b w_act %b nc %0d g_v %b t_v %b i_v %b b_v %b d_v %b a_v %b ewp %0d erp %0d e_ri %b e_vo %b st0 %0d", u_t.bsy, u_t.w_act, u_t.w_nc,
+      u_t.g_v, u_t.t_v, u_t.i_v, u_t.b_v, u_t.d_v, u_t.a_v, u_t.ewp, u_t.erp, u_t.e_ri, u_t.e_vo, u_t.g_e[0].u_e.st);
   end
 `endif
 endmodule

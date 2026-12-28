@@ -943,6 +943,7 @@ module vg_core
 
   // area of the coverage buffer that may be non-zero
   logic [XW-1:0] cx0, cy0, cx1, cy1;
+  logic [XW-1:0] rx1, ry1;  // .. of this surface
 
   // Bounding box of all shapes drawn into the coverage buffer since the last resolve.  A draw adds
   // its box at its end, because a resolve in front of it may still be running before.  After a bus
@@ -964,6 +965,13 @@ module vg_core
       if (box[bt][2] > cx1) cx1 <= box[bt][2];
       if (box[bt][3] > cy1) cy1 <= box[bt][3];
     end
+  // The shapes may be from a larger surface that was never resolved, for example when software draws
+  // everything again after a bus error.  A resolve must stay inside of the buffer of this surface.
+  // cfg is valid for more than a clock before start.
+  always_ff @(posedge clk) begin
+    rx1 <= cx1 < cfg.w ? cx1 : cfg.w;
+    ry1 <= cy1 < cfg.h ? cy1 : cfg.h;
+  end
 
   vg_resolve u_res (
     .clk,
@@ -972,8 +980,8 @@ module vg_core
     .cfg,
     .cx0,
     .cy0,
-    .cx1,
-    .cy1,
+    .cx1   (rx1),
+    .cy1   (ry1),
     .rq_v  (rq_v[R_COV]),
     .rq_r  (rq_r[R_COV]),
     .rq_a  (co_a),
@@ -1276,6 +1284,13 @@ module vg_core
           "chunks from the wrong unit")
   `VG_CHK(a_src, ready && fast && !sink |-> col_ok(src), "constant colour larger than 1.0")
   `VG_CHK(a_piece, unit_rst_n && dp_v |-> fast, "a piece in a draw with pixels")
+  // software may switch the texture cache at any time: one bit, so the draw gets the old value or the new one
+  state_t ck_regs;
+  always_comb begin
+    ck_regs          = r;
+    ck_regs.cache_en = 1'b0;
+  end
+  `VG_CHK(a_copy, ld_f || ld_b |=> $stable(ck_regs), "the registers change while they are copied")
   `VG_CHK(a_start_f, start_f |-> !fe_busy && !t_busy[ft], "a front part starts in a busy unit")
   `VG_CHK(a_start_b, start |-> {ras_busy, rv_busy, j_v, pix_busy} == 0,
           "a back part starts in a busy unit")

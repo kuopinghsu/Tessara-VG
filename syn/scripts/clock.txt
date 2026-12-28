@@ -8,9 +8,16 @@
 #                  Both for the FIFO in rop1, which has 128 words of 239 latches.  All its trees have the same shape,
 #                  so that 128 big buffers piled up in each of 20 places.  An eighth of the block was more than 85 %
 #                  full then, and the router did not get below 33,000 violations.
+#   later T        in the chip the clock reaches this block T ns later than the others.  Its inputs get that much more
+#                  time, and its outputs that much less, which these have to spare.
 ras2 one_tree 1
 shd3 late_gates 8
 rop1 one_tree 1
 rop1 density 0.62
 rop1 leaves BUF_X4
 tex8 one_tree 1
+ctl  later 0.09
+tia  later 0.07
+tib  later 0.045
+tex3 later 0.045
+ras2 later 0.045

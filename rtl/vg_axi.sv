@@ -418,7 +418,9 @@ module vg_axi
   // ---- clients ----------------------------------------------------------------------------------
   for (genvar i = 0; i < NR; i++) begin : g_ck_r
     localparam int B = int'(RB[i]) / 16;  // beats per line
-    `VG_HOLD(a_rq, rq_v[i], rq_r[i], rq_a[i])
+    // A client may withdraw a request that is not taken: vg_tiler does when a shape does not fit and it
+    // starts again.  Every client checks its own requests.
+    `VG_CHK(a_rq, rq_v[i] && !rq_r[i] |=> !rq_v[i] || $stable(rq_a[i]), "a request changes")
     `VG_CHK(a_align, rq_v[i] |-> (rq_a[i] & 28'(B - 1)) == 0, "address inside a line")
     `VG_CHK(a_credit, cr[i] <= CW'(RD[i]), "more free places than the FIFO has")
     `VG_CHK(a_room, g_rd[i].mine && g_rd[i].last |-> g_rd[i].full_ok, "no room for a line")

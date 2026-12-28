@@ -45,8 +45,8 @@ Or step by step: `syn/run.sh synth`, `syn/run.sh pnr-top` and so on. Every step 
 | `selftest` | a small unit through all tools | `selftest` |
 | `pnr`, `pnr-<block>`, `pnr-top` | place and route: the blocks, then the chip | `blocks/<block>/out` |
 | `budget` | new shares of the clock period, from the placed blocks; `pnr` calls it | `blocks/<block>/budget.tcl` |
-| `eco-<block>` | repairs a finished block that is a little too slow: stronger cells, and only their nets are routed again. The layout from before stays in `old_<date>` | `blocks/<block>/out` |
-| `sta` | timing of the whole chip | `sta` |
+| `eco-<block>` | repairs a finished block that is a little too slow: stronger cells, and only their nets are routed again. `eco-top` for the chip needs a list of changes. The layout from before stays in `old_<date>` | `blocks/<block>/out` |
+| `sta` | timing of the whole chip: with the timing models of the blocks, or with `MODE=groups` with all gates | `sta` |
 | `drc` | layouts (GDS) and design rules | `blocks/<block>/out`, `drc` |
 | `report` | the tables and pictures | `report` |
 
@@ -174,9 +174,12 @@ The model of a finished block says how long its clock takes to the flip-flops (`
 gives every block as many buffers more as it takes to let the clock arrive at all flip-flops together. The tool's own
 tree builder left 0.65 ns between the first block and the last one.
 
-The ports of the chip are timed against a clock `io` that is as late as the clock at the flip-flops. That assumes that the
-logic around the core has a clock tree of the same length. Without that, the delay of the tree would count
-against every output and in favour of every input.
+Five blocks get their clock 0.05 to 0.09 ns later on purpose (`later` in `scripts/clock.txt`): paths that end there were
+the last ones to miss, while those that start there had time to spare.
+
+The ports of the chip are timed against a clock `io` that is as late as the clock at the flip-flops, worked out again from
+the real wires once the chip is routed. That assumes that the logic around the core has a clock tree of the same length.
+Without that, the delay of the tree would count against every output and in favour of every input.
 
 Before routing the tool leaves out the resistance of every wire that ends at a block. A wire of 2.9 mm then costs nothing,
 and 0.7 ns once it is routed, so the timing repair does not see it. `buffer_wires` works it out from the length: the slack
@@ -194,6 +197,22 @@ Power vias that the power grid leaves without metal on one side are removed (`dr
 
 Some library cells break the design rules by themselves (`CLKGATE_X1`, `CLKGATE_X2`, `OAI221_X4` and others). The
 flow replaces them or doesn't use them.
+
+`eco-<block>` finds out by itself which cells of a block have to be stronger. With a file `eco.txt` in the folder of the
+block it makes the changes in there instead: another master for a cell, a buffer in front of a pin, or some nets routed
+again, on given layers (`scripts/eco_place.tcl` has the format). That repairs hold times, too, and works for the chip, where
+a new run would take more than an hour and move every other wire.
+
+### Timing of the whole chip
+
+`sta` checks the finished chip once more in OpenSTA, a tool of its own. With the timing models of the blocks that takes a
+minute. `MODE=groups` uses the gates and wires inside the blocks instead of the models. All of them at once need more
+memory than most computers have to spare, so `scripts/sta_groups.py` runs OpenSTA several times, each time with the gates
+of about six blocks and the models of the others. Any two blocks with a wire between them are together in one group at
+least once. Two groups run at the same time and need 6 GB (`JOBS`, `MEM`).
+
+OpenSTA does not count the wires that go into a block with all its gates: it only looks at one of the three pieces, inside
+the first block, in the chip and inside the second one. `scripts/join_spef.py` makes one wire of them first.
 
 ### Design rules
 

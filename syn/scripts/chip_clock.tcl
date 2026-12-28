@@ -94,6 +94,11 @@ proc chip_clock {move} {
   puts "clock tree of the chip: $clock_n buffers for [llength $sinks] blocks"
   set_propagated_clock [all_clocks]
   array set inside [clock_inside]
+  # clock.txt: some blocks have too little time on one side and plenty on the other, so their clock comes later
+  foreach s $sinks {
+    set b [lindex $s 0]
+    set inside($b) [expr {$inside($b) - [block_option later 0 [string range $b 7 end]]}]
+  }
   for {set i 1} {$i <= 8} {incr i} {
     global_connect
     detailed_placement {*}$move
@@ -104,7 +109,7 @@ proc chip_clock {move} {
     }
     set l [lsort -real [lmap {b v} [array get at] {set v}]]
     set last [lindex $l end]
-    puts "clock of the blocks, round $i: flip-flops at [format {%.3f to %.3f} [lindex $l 0] $last] ns"
+    puts "clock of the blocks, round $i: flip-flops, without what is later on purpose, at [format {%.3f to %.3f} [lindex $l 0] $last] ns"
     set more 0
     foreach s $sinks {
       set b [lindex $s 0]
@@ -124,10 +129,7 @@ proc chip_clock {move} {
     puts "    $more buffers more"
     if {!$more} { break }
   }
-  # the ports belong to clock io: whatever sits around the chip has its flip-flops behind such a tree as well
-  set sum 0.0
-  foreach v $l { set sum [expr {$sum + $v}] }
-  set_clock_latency [format %.4f [expr {$sum / [llength $l]}]] [get_clocks io]
+  ports_clock
 }
 # input of the last buffer in front of a block
 proc clock_way {block b net} {
@@ -136,4 +138,15 @@ proc clock_way {block b net} {
   set a [[$d getInst] findITerm A]
   if {[[$a getNet] getName] ne [$net getName]} { puts "$b: clock tree is not what it should be"; exit 1 }
   return $a
+}
+# The ports belong to clock io: whatever sits around the chip has its flip-flops behind such a tree as well.  Its delay is
+# the mean of all blocks.  Behind the router this comes again with the real wires: the estimate was 0.05 ns too long, for all
+# blocks alike, and at the ports these 0.05 ns would be missing or be too many.
+proc ports_clock {} {
+  array set inside [clock_inside]
+  set sum 0.0
+  foreach b [array names inside] { set sum [expr {$sum + [get_property [get_pins $b/clk] arrival_max_rise] + $inside($b)}] }
+  set ns [format %.4f [expr {$sum / [array size inside]}]]
+  set_clock_latency $ns [get_clocks io]
+  puts "clock of the ports: $ns ns"
 }

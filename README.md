@@ -26,8 +26,12 @@ to a 45 nm layout come with it.
 - One 128-bit AXI4 master, one AXI4-Lite slave for the registers, one interrupt, one clock
 - Integer arithmetic only: registers and paths hold IEEE 754 numbers, which the core converts on entry
 
-An opaque solid fill takes 0.25 clocks per pixel, a linear gradient or a bilinear image 1.09. The
+An opaque solid fill takes 0.27 clocks per pixel, a linear gradient or a bilinear image 1.09. The
 [datasheet](docs/datasheet.pdf) has more figures.
+
+The core comes in two sizes that draw the same pictures: the full one, and a small one (`+define+VG_SMALL`) with about 60 % of the area
+that takes 1.0 to 3.6 times as many clocks, twice as many for the Khronos tiger 512 pixels wide. See the
+[comparison](rtl/README.md#full-and-small-size).
 
 ## Status
 

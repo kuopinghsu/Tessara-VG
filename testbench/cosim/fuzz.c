@@ -144,11 +144,12 @@ int main(int argc, char **argv)
     long n = argc > 1 ? atol(argv[1]) : 1000;
     if (argc > 2) for (long i = 0, k = atol(argv[2]) * 97 + 1; i < k; i++) S = S * 6364136223846793005ull + 1442695040888963407ull;
     void *smem = 0, *mmem = 0, *tmem[2] = { 0, 0 };
-    int w = 0, h = 0, ns = 1, lay = 0, alias = getenv("VG_SIM_ALIAS") && atoi(getenv("VG_SIM_ALIAS"));
+    int w = 0, h = 0, ns = 1, lay = 0, left = 0, alias = getenv("VG_SIM_ALIAS") && atoi(getenv("VG_SIM_ALIAS"));
     c.cx0 = c.cy0 = INT32_MAX;
     for (long i = 0; i < n; i++) {
         uint32_t b, s;
-        if (!c.surf || pick(6) == 0) {                              /* new surface */
+        if (!c.surf || left || pick(6) == 0) {                      /* new surface */
+            left = 0;
             w = 1 + pick(pick(3) ? 100 : 400); h = 1 + pick(pick(3) ? 60 : 200);
             ns = (int[]){ 1, 1, 1, 4, 32 }[pick(5)];
             int l2 = format(&b, &s, 1);
@@ -222,7 +223,8 @@ int main(int argc, char **argv)
         if (c.rf[VG_REG_RASTER_SINK / 4]) {
             if (pick(2)) { c.path_size = path(w, h, 0); vgc_draw(&c); }
             wr(VG_REG_RASTER_SINK, 0);
-            vgc_resolve(&c);
+            left = pick(8) == 0;                                /* no resolve: the next surface may be smaller */
+            if (!left) vgc_resolve(&c);
         }
     }
     printf("%ld draws\n", n);

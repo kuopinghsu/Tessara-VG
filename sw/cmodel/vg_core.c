@@ -1236,8 +1236,10 @@ int vgc_resume(vg_core_t *c)
 int vgc_resolve(vg_core_t *c)
 {
     setup(c);
-    for (int y = c->cy0; y < c->cy1; y++)
-        for (int x = c->cx0; x < c->cx1; x++) {
+    /* the shapes may be from a larger surface that was never resolved */
+    int x1 = imin(c->cx1, c->w), y1 = imin(c->cy1, c->h);
+    for (int y = c->cy0; y < y1; y++)
+        for (int x = c->cx0; x < x1; x++) {
             uint32_t *p = cov_word(c, x, y), m = *p;
             if (!m) continue;
             *p = 0;                             /* read and clear */

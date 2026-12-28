@@ -181,11 +181,8 @@ module vg_copy #(
     ld_q <= ld;
     if (ld_q) q <= d;
   end
-
-`ifdef VG_ASSERT
-  // ---- checks: see vg_assert.svh ----------------------------------------------------------------
-  `VG_CHK_NR(a_stable, ld |=> $stable(d), "the source changes while it is copied")
-`endif
+  // That d is constant is checked in vg_core (a_copy): a reset may come in the clock after ld, and
+  // this module doesn't see it.
 endmodule
 
 // Delay by N enabled clocks: a circular buffer plus an output register.

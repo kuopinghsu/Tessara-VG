@@ -111,10 +111,10 @@ A cache line is one burst: 1 to 8 beats of 16 bytes. Written lines wait in FIFOs
 
 | Clocks per pixel | `WQD` 4 | 8 | 16 | 32 |
 |---|---|---|---|---|
-| solid, opaque | 0.34 | 0.31 | 0.25 | 0.25 |
-| solid, 4 samples per pixel | 1.29 | 1.16 | 1.00 | 1.00 |
+| solid, opaque | 0.36 | 0.32 | 0.27 | 0.27 |
+| solid, 4 samples per pixel | 1.30 | 1.18 | 1.02 | 1.02 |
 
-0.25 is the limit of a 128-bit bus with 4 bytes per pixel. The depth of the read request FIFO makes no
+The limit of a 128-bit bus with 4 bytes per pixel is 0.25. The depth of the read request FIFO makes no
 difference in simulation, where the memory accepts a request in every clock.
 
 ### Tiled layout
@@ -198,25 +198,83 @@ Clocks per pixel, 256x192 pixels, RGBA8888, 40 clocks memory latency (`make -C t
 | Job | Cache on | Cache off | Texture bytes per pixel, on / off |
 |---|---|---|---|
 | image 1:1 | 1.09 | 4.32 | 4.0 / 64 |
-| image rotated 30°, bilinear | 1.09 | 8.82 | 7.6 / 136 |
-| image rotated 90°, bilinear | 1.55 | 6.76 | 12.0 / 103 |
+| image rotated 30°, bilinear | 1.09 | 8.82 | 7.5 / 136 |
+| image rotated 90°, bilinear | 1.54 | 6.76 | 12.0 / 103 |
 | image reduced 2x, bilinear | 1.67 | 8.82 | 21.6 / 136 |
 | image in perspective, bilinear | 2.01 | 8.82 | 2.7 / 136 |
-| image rotated 30°, best quality | 3.59 | 16.08 | 8.3 / 252 |
-| image reduced 3x, best quality | 7.98 | 29.20 | 22.2 / 462 |
+| image rotated 30°, best quality | 3.59 | 16.09 | 8.2 / 252 |
+| image reduced 3x, best quality | 7.99 | 29.20 | 20.9 / 462 |
 
 | Job without texture | Clocks per pixel |
 |---|---|
-| solid, opaque | 0.25 |
+| solid, opaque | 0.27 |
 | solid, translucent | 1.01 |
 | through a mask | 1.10 |
 | linear gradient | 1.09 |
-| radial gradient | 2.10 |
+| radial gradient | 1.81 |
 
-With a memory latency of 120 clocks the numbers with the cache on grow by about 13 % at most.
+With a memory latency of 120 clocks the numbers with the cache on grow by about 14 % at most.
 
 Operations that the scissor limits, on the same surface: clear of 16x16 pixels 266 clocks, of 1 pixel 187; path over the
 whole surface with a scissor of 16x16 pixels 351.
+
+## Full and small size
+
+| | Full | Small | Small / full |
+|---|---|---|---|
+| SRAM | 288 KB | 147 KB | 0.51 |
+| logic cells, mm² | 5.15 | 3.96 | 0.77 |
+| SRAM macros, mm² | 9.54 | 4.81 | 0.50 |
+| sum, mm² | 14.69 | 8.76 | 0.60 |
+
+The area is that of the synthesis in `syn/` with its 45 nm cells and OpenRAM macros, before place and route. Use it to compare the
+two sizes, not as the size of a chip.
+
+`make rtl-sizes` measures the clocks: one rectangle of 256x192 pixels each, RGBA8888, and the Khronos tiger, one operation at a time
+and as command lists of up to 16 operations. The memory is either one with 40 clocks latency that delivers 16 bytes in every clock, or
+DDR5-4800 with 32 bits. Only clocks are compared; the small core may reach another frequency.
+
+| Clocks per pixel | Full | Small | Small / full | Full, DDR5 | Small, DDR5 | Small / full |
+|---|---|---|---|---|---|---|
+| solid, opaque | 0.27 | 0.32 | 1.20 | 0.30 | 0.32 | 1.08 |
+| solid, translucent | 1.01 | 1.01 | 1.00 | 1.01 | 1.01 | 1.00 |
+| solid, 4 samples per pixel | 1.02 | 1.18 | 1.15 | 1.02 | 1.18 | 1.15 |
+| solid through a mask | 1.10 | 1.71 | 1.56 | 1.21 | 1.73 | 1.44 |
+| linear gradient | 1.09 | 1.12 | 1.03 | 1.09 | 1.12 | 1.03 |
+| radial gradient | 1.81 | 4.51 | 2.49 | 1.81 | 4.51 | 2.49 |
+| image 1:1, nearest | 1.09 | 1.77 | 1.62 | 1.20 | 1.87 | 1.55 |
+| image 1:1, bilinear | 1.09 | 1.77 | 1.62 | 1.20 | 1.85 | 1.54 |
+| image rotated 30°, bilinear | 1.09 | 1.78 | 1.63 | 1.32 | 2.12 | 1.61 |
+| image rotated 90°, bilinear | 1.54 | 1.91 | 1.24 | 1.70 | 2.19 | 1.29 |
+| image enlarged 4x, bilinear | 1.09 | 1.77 | 1.62 | 1.20 | 1.70 | 1.42 |
+| image reduced 2x, bilinear | 1.67 | 1.91 | 1.15 | 1.85 | 2.63 | 1.42 |
+| image rotated 30°, best quality | 3.59 | 13.01 | 3.62 | 3.71 | 13.10 | 3.53 |
+| image reduced 3x, best quality | 7.99 | 28.01 | 3.51 | 8.19 | 28.01 | 3.42 |
+| image in perspective, bilinear | 2.01 | 6.01 | 2.99 | 2.01 | 6.01 | 2.99 |
+| pattern paint, bilinear | 1.09 | 1.77 | 1.62 | 1.24 | 2.01 | 1.63 |
+
+| Clocks | Full | Small | Small / full | Full, DDR5 | Small, DDR5 | Small / full |
+|---|---|---|---|---|---|---|
+| clear, whole surface | 13,219 | 15,910 | 1.20 | 14,792 | 15,893 | 1.07 |
+| clear, 16x16 pixels | 266 | 266 | 1.00 | 267 | 267 | 1.00 |
+| clear, 1x1 pixel | 187 | 187 | 1.00 | 188 | 188 | 1.00 |
+| whole surface, scissor 16x16 | 351 | 351 | 1.00 | 351 | 351 | 1.00 |
+| tiger, 64 wide | 575 k | 637 k | 1.11 | 561 k | 624 k | 1.11 |
+| tiger, 64 wide, command lists | 486 k | 627 k | 1.29 | 475 k | 616 k | 1.30 |
+| tiger, 128 wide | 866 k | 1,144 k | 1.32 | 860 k | 1,145 k | 1.33 |
+| tiger, 128 wide, command lists | 739 k | 1,127 k | 1.52 | 728 k | 1,126 k | 1.55 |
+| tiger, 512 wide | 2,125 k | 3,765 k | 1.77 | 2,177 k | 3,921 k | 1.80 |
+| tiger, 512 wide, command lists | 1,893 k | 3,707 k | 1.96 | 1,949 k | 3,871 k | 1.99 |
+
+- Translucent colours and linear gradients take at most 3 % longer in the small size. Opaque fills and 4 samples per pixel take up to
+  1.2 times as long because of the shorter write FIFO (`WQD` 8).
+- Images and masks take up to 1.6 times as long, because only 32 pixels can wait for memory. With `VG_AHEAD=128` a 1:1 image and a
+  mask are as fast as in the full size.
+- Radial gradients, images in perspective and the best image quality take 2.5 to 3.6 times as long: the small size has fewer
+  dividers, roots and engines. `VG_ROOT_UNITS`, `VG_PERSP_UNITS` and `VG_EWA_ENGINES` change them one by one.
+- The tiger takes 1.1 times as long at 64 pixels width and twice as long with command lists at 512, because its large shapes don't fit
+  in an edge store of 1024 entries. At 512 pixels, `VG_EAW=12` brings 3.76 million clocks down to 2.21, a second tiler saves 4 % at
+  most. `VG_EAW=9` would save 0.25 mm², but take 7.3 million clocks.
 
 ## Rules for software
 

@@ -856,7 +856,7 @@ In the driver, `vg_drv_list_begin()` and `vg_drv_list_end()` collect the calls b
 |Draw |`CTRL` = 1 |Fills the path with paint, image, mask and blending
 |Draw into the coverage buffer |`CTRL` = 1 with `RASTER_SINK` = 1 |Adds the covered samples of the path to the coverage buffer
 |Clear |`CTRL` = 8 |Fills all scissor rectangles, or the whole surface. Paint, image, mask and blend mode apply as in a draw; for a plain clear set `BLEND_MODE` = 0 and a solid colour.
-|Resolve |`COV_RESOLVE` = 1 |Paints every pixel of the coverage buffer once and sets the buffer to 0
+|Resolve |`COV_RESOLVE` = 1 |Paints every pixel of the coverage buffer once and sets the buffer to 0. Reads only the part that shapes were drawn to, and nothing outside of the current surface
 |===
 
 With the coverage buffer, overlapping shapes are painted as one. The OpenVG layer uses this for strokes: it draws the
@@ -1111,11 +1111,11 @@ read request to the first data, memory accepting one request and 16 bytes per cl
 [cols="4,2",options="header"]
 |===
 |Operation |Clocks per pixel
-|Solid colour, opaque |0.25
+|Solid colour, opaque |0.27
 |Solid colour, translucent |1.01
 |Solid colour through a mask |1.10
 |Linear gradient |1.09
-|Radial gradient |2.10
+|Radial gradient |1.81
 |===
 
 .Small operations on the same surface
@@ -1132,20 +1132,85 @@ read request to the first data, memory accepting one request and 16 bytes per cl
 |===
 |Image |Clocks per pixel, cache on |Clocks per pixel, cache off |Texture bytes per pixel, cache on
 |Nearest, 1:1 |1.09 |4.32 |4.0
-|Bilinear, rotated 30° |1.09 |8.82 |7.6
-|Bilinear, rotated 90° |1.55 |6.76 |12.0
+|Bilinear, rotated 30° |1.09 |8.82 |7.5
+|Bilinear, rotated 90° |1.54 |6.76 |12.0
 |Bilinear, reduced 2x |1.67 |8.82 |21.6
 |Bilinear, perspective |2.01 |8.82 |2.7
-|Elliptical filter, rotated 30° |3.59 |16.08 |8.3
-|Elliptical filter, reduced 3x |7.98 |29.20 |22.2
+|Elliptical filter, rotated 30° |3.59 |16.09 |8.2
+|Elliptical filter, reduced 3x |7.99 |29.20 |20.9
 |===
 
 Buffers in tiles and buffers in rows take the same number of clocks here if the rows start at a multiple of 64 bytes, because
 the memory of the simulation has a fixed latency. With other addresses, rows take up to 6 % more.
-0.25 clocks per pixel is the limit of a 128-bit bus with 4 bytes per pixel. With a latency of 120 clocks
-the numbers grow by up to 13 %. `rtl/README.md` lists results for other cache and FIFO sizes.
+The limit of a 128-bit bus with 4 bytes per pixel is 0.25 clocks per pixel. With a latency of 120 clocks
+the numbers grow by up to 14 %. `rtl/README.md` lists results for other cache and FIFO sizes.
 
 The core reads far ahead, so a longer latency costs little time as long as the memory delivers enough bytes per second.
+
+[#sizes]
+=== Full and small size
+
+.Area, 45 nm, from synthesis
+[cols="4,2,2,2",options="header"]
+|===
+| |Full |Small |Small / full
+|SRAM |288 KB |147 KB |0.51
+|Logic cells |5.15 mm² |3.96 mm² |0.77
+|SRAM macros |9.54 mm² |4.81 mm² |0.50
+|Sum |14.69 mm² |8.76 mm² |0.60
+|===
+
+The areas are from the synthesis in `syn/`, before place and route. Use them to compare the two sizes, not as the size of a chip.
+
+The clocks below come from `make rtl-sizes`: rectangles of 256 x 192 pixels, RGBA8888, and the Khronos tiger. The first three columns are for
+memory with 40 clocks latency and 16 bytes per clock, the others for DDR5-4800 with 32 bits. Only clocks are compared; the small core
+may reach another frequency.
+
+.Rectangles: clocks per pixel
+[cols="4,2,2,2,2,2,2",options="header"]
+|===
+|Operation |Full |Small |Small / full |Full, DDR5 |Small, DDR5 |Small / full
+|Solid, opaque |0.27 |0.32 |1.20 |0.30 |0.32 |1.08
+|Solid, translucent |1.01 |1.01 |1.00 |1.01 |1.01 |1.00
+|Solid, 4 samples per pixel |1.02 |1.18 |1.15 |1.02 |1.18 |1.15
+|Solid through a mask |1.10 |1.71 |1.56 |1.21 |1.73 |1.44
+|Linear gradient |1.09 |1.12 |1.03 |1.09 |1.12 |1.03
+|Radial gradient |1.81 |4.51 |2.49 |1.81 |4.51 |2.49
+|Image 1:1, nearest |1.09 |1.77 |1.62 |1.20 |1.87 |1.55
+|Image 1:1, bilinear |1.09 |1.77 |1.62 |1.20 |1.85 |1.54
+|Image rotated 30°, bilinear |1.09 |1.78 |1.63 |1.32 |2.12 |1.61
+|Image rotated 90°, bilinear |1.54 |1.91 |1.24 |1.70 |2.19 |1.29
+|Image enlarged 4x, bilinear |1.09 |1.77 |1.62 |1.20 |1.70 |1.42
+|Image reduced 2x, bilinear |1.67 |1.91 |1.15 |1.85 |2.63 |1.42
+|Image rotated 30°, best quality |3.59 |13.01 |3.62 |3.71 |13.10 |3.53
+|Image reduced 3x, best quality |7.99 |28.01 |3.51 |8.19 |28.01 |3.42
+|Image in perspective, bilinear |2.01 |6.01 |2.99 |2.01 |6.01 |2.99
+|Pattern paint, bilinear |1.09 |1.77 |1.62 |1.24 |2.01 |1.63
+|===
+
+.Small operations and the tiger: clocks
+[cols="4,2,2,2,2,2,2",options="header"]
+|===
+|Operation |Full |Small |Small / full |Full, DDR5 |Small, DDR5 |Small / full
+|Clear, whole surface |13,219 |15,910 |1.20 |14,792 |15,893 |1.07
+|Clear, 16x16 pixels |266 |266 |1.00 |267 |267 |1.00
+|Clear, 1x1 pixel |187 |187 |1.00 |188 |188 |1.00
+|Whole surface, scissor 16x16 |351 |351 |1.00 |351 |351 |1.00
+|Tiger, 64 wide |575 k |637 k |1.11 |561 k |624 k |1.11
+|Tiger, 64 wide, command lists |486 k |627 k |1.29 |475 k |616 k |1.30
+|Tiger, 128 wide |866 k |1,144 k |1.32 |860 k |1,145 k |1.33
+|Tiger, 128 wide, command lists |739 k |1,127 k |1.52 |728 k |1,126 k |1.55
+|Tiger, 512 wide |2,125 k |3,765 k |1.77 |2,177 k |3,921 k |1.80
+|Tiger, 512 wide, command lists |1,893 k |3,707 k |1.96 |1,949 k |3,871 k |1.99
+|===
+
+* Translucent colours and linear gradients are about as fast in both sizes; opaque fills take up to 1.2 times as long in the small one.
+* Images and masks take up to 1.6 times as long, because only 32 pixels can wait for memory. With `VG_AHEAD=128` a 1:1 image and a mask
+are as fast as in the full size.
+* Radial gradients, images in perspective and the elliptical filter take 2.5 to 3.6 times as long: the small size has fewer dividers, roots
+and engines.
+* The tiger at 512 pixels takes up to twice as long, because its large shapes don't fit in the edge store of 1024 entries. `VG_EAW=12` brings
+3.76 million clocks down to 2.21.
 
 [#ddr5]
 === DDR5 memory, rows and tiles
