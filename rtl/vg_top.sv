@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_top.sv
 // Project : Tessara-VG
 // Module  : vg_top
@@ -11,6 +24,21 @@
 //
 // One clock domain.  All inputs but rst_n are synchronous to clk.  rst_n may change at any time;
 // vg_rst_sync releases the core RST_STAGES clocks later.
+//
+// Interface
+//   clk, rst_n   clock; reset, active low
+//   s_*          AXI4-Lite slave, 32 bits of data, 15 bits of address: registers.  Whole words
+//                only, one read at a time, the answer is always OKAY
+//   m_*          AXI4 master, 128 bits of data, 32 bits of address: INCR bursts of 1 to 8 beats
+//                (read) and 1 to 4 beats (write).  An error answer stops the operation
+//   irq          level, high while an enabled bit of IRQ_STATUS is set
+//
+// Parameters: sizes of the edge store, caches and FIFOs, number of tilers, stages of the reset
+// synchroniser.  vg_pkg has a full and a small set of defaults; vg_core checks the values.
+//
+// SRAMs: texture cache (tags, lines), mask cache (tags, lines), edges, links of the edge lists,
+// winding deltas, gradient stops, gradient intervals, destination lines, copy of the registers.
+// Software interface, timing and a checklist for integration: docs/datasheet.adoc.
 //==================================================================================================
 
 module vg_top
@@ -75,7 +103,7 @@ module vg_top
   output logic         m_arvalid,
   input  logic         m_arready,
   output logic [ 31:0] m_araddr,
-  output logic [  3:0] m_arid,     // client number, 0 to 5
+  output logic [  3:0] m_arid,     // client number, 0 to 6
   output logic [  7:0] m_arlen,    // beats - 1
   output logic [  2:0] m_arsize,   // always 16 bytes per beat
   output logic [  1:0] m_arburst,  // always INCR
@@ -85,7 +113,7 @@ module vg_top
   input  logic [127:0] m_rdata,
   input  logic [  3:0] m_rid,
   input  logic         m_rlast,
-  input  logic [  1:0] m_rresp,    // not used
+  input  logic [  1:0] m_rresp,    // bit 1: error, stops the core
   // AXI4 master: write address, bursts of 1 to 4 beats
   output logic         m_awvalid,
   input  logic         m_awready,
@@ -104,7 +132,7 @@ module vg_top
   input  logic         m_bvalid,
   output logic         m_bready,   // always 1
   input  logic [  3:0] m_bid,
-  input  logic [  1:0] m_bresp     // not used
+  input  logic [  1:0] m_bresp     // bit 1: error, stops the core
 );
 
   // ---- SRAM signals: we wa wd write, re ra rd read ----------------------------------------------

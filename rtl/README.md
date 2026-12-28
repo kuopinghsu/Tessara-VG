@@ -28,40 +28,47 @@ generated from the C headers: `python3 rtl/gen_rom_pkg.py > rtl/vg_rom_pkg.sv`.
 
 Parameters of `vg_top` and `vg_core`; illegal values stop the build with a message:
 
-| Parameter | Default | Meaning |
-|---|---|---|
-| `TC_SIZE` | 16384 | texture cache, bytes; a power of 2 |
-| `TC_WAYS` | 4 | ways: 1, 2, 4, 8, 16 |
-| `TC_LINE` | 64 | bytes per line: 16, 32, 64, 128 |
-| `MC_SIZE`, `MC_WAYS`, `MC_LINE` | 1024, 2, 64 | the same for the mask cache |
-| `TC_RD` | 2048 / `TC_LINE` | read data FIFO of the texture cache: lines in flight, 4 to 128 |
-| `DST_RD` | 16 | read data FIFO for destination lines, 2 to 128 |
-| `RQD` | 4 | read request FIFO |
-| `WQD` | 16 | write address and write data FIFOs, in lines of 64 bytes |
-| `EAW` | 12 | 2^EAW edges on the chip; larger shapes go through the edge buffer in memory |
-| `LANES` | 16 | samples per clock and edge in the rasteriser: 8, 16, 32 |
-| `TILERS` | 2 | 2: operations overlap; 1: they don't, and one edge store is saved (73 KB) |
-| `RST_STAGES` | 2 | flip-flops of the reset synchroniser, at least 2 (`vg_top` only) |
+| Parameter | Full | Small | Meaning |
+|---|---|---|---|
+| `TC_SIZE` | 16384 | 4096 | texture cache, bytes; a power of 2 |
+| `TC_WAYS` | 4 | 2 | ways: 1, 2, 4, 8, 16 |
+| `TC_LINE` | 64 | 32 | bytes per line: 16, 32, 64, 128 |
+| `MC_SIZE`, `MC_WAYS`, `MC_LINE` | 1024, 2, 64 | 256, 1, 32 | the same for the mask cache |
+| `TC_RD` | 2048 / `TC_LINE` | 16 | read data FIFO of the texture cache: lines in flight, 4 to 128 |
+| `DST_RD` | 16 | 8 | read data FIFO for destination lines, 2 to 128; also for the coverage lines of a resolve, at most 16 there |
+| `RQD` | 4 | 2 | read request FIFO |
+| `WQD` | 16 | 8 | write address and write data FIFOs, in lines of 64 bytes |
+| `EAW` | 12 | 10 | 2^EAW edges on the chip, 6 to 14; larger shapes go through the edge buffer in memory |
+| `LANES` | 16 | 8 | samples per clock and edge in the rasteriser: 8, 16, 32 |
+| `TILERS` | 2 | 1 | 2: operations overlap; 1: they don't, and one edge store is saved (73 KB with `EAW` 12) |
+| `RST_STAGES` | 2 | 2 | flip-flops of the reset synchroniser, at least 2 (`vg_top` only) |
 
 The texture cache always has 4 banks, so it has `TC_SIZE / (4 x TC_WAYS x TC_LINE)` sets, at least 2.
 The results don't depend on any of these parameters.
 
+### Two sizes
+
+`vg_pkg.sv` holds two sets of values: the full size, the default, and a small one with `+define+VG_SMALL`. Single options can be
+changed on top of either, by their macro or at the instance. Both sizes have the same registers, take the same command lists and
+draw the same pictures; software doesn't have to know which one it has. `make rtl-sizes` compares them, see [below](#full-and-small-size).
+
 ### Options as macros
 
 The macro `VG_` + name sets the default of each parameter, for example `+define+VG_LANES=8`, so a system on a chip can choose
-the size without a change of any file; a parameter that is set at the instance comes first. The defaults are in `vg_pkg.sv`.
+the size without a change of any file; a parameter that is set at the instance comes first. The values of both sizes are in `vg_pkg.sv`.
 More options exist only as macros. They trade logic against speed or DSP slices, and they don't change the results either.
 Numbers of units and engines are 1 or more:
 
-| Macro | Default | Meaning |
-|---|---|---|
-| `VG_COLOR_DSP` | 0 | colours are divided by alpha with 0: dividers made of logic, 1: a table and multipliers, 10 DSP slices and one block RAM each |
-| `VG_PERSP_UNITS` | 12 | units of the divider for images in perspective |
-| `VG_SCALE_UNITS` | 4 | units of the dividers for the scale of mip levels |
-| `VG_FILTER_UNITS` | 4 | units of the divider behind the elliptical filter (EWA) |
-| `VG_EWA_ENGINES` | 2 | engines that set up this filter |
-| `VG_EDGE_UNITS` | 8 | units of the divider for the slope of edges, one divider per tiler |
-| `VG_ROOT_UNITS` | 10 | units of the square roots for radial gradients |
+| Macro | Full | Small | Meaning |
+|---|---|---|---|
+| `VG_COLOR_DSP` | 0 | 0 | colours are divided by alpha with 0: dividers made of logic, 1: a table and multipliers, 10 DSP slices and one block RAM each |
+| `VG_AHEAD` | 128 | 32 | pixels that can wait for memory in the texture unit, the mask unit and the blend unit: 8 to 128, a power of 2 |
+| `VG_PERSP_UNITS` | 12 | 4 | units of the divider for images in perspective |
+| `VG_SCALE_UNITS` | 4 | 1 | units of the dividers for the scale of mip levels |
+| `VG_FILTER_UNITS` | 4 | 1 | units of the divider behind the elliptical filter (EWA) |
+| `VG_EWA_ENGINES` | 2 | 1 | engines that set up this filter |
+| `VG_EDGE_UNITS` | 8 | 2 | units of the divider for the slope of edges, one divider per tiler |
+| `VG_ROOT_UNITS` | 10 | 4 | units of the square roots for radial gradients; the divider behind them gets as many as it needs to keep up |
 
 Measured with `VG_PERSP_UNITS=3 VG_SCALE_UNITS=1 VG_FILTER_UNITS=1 VG_EWA_ENGINES=1 VG_EDGE_UNITS=2`: images in perspective take 8.0
 instead of 2.0 clocks per pixel, rotated images with the best quality 13.0 instead of 3.6. Colours, gradients and other images
@@ -76,21 +83,21 @@ The large memories are outside of `vg_core`. All have one read and one write por
 The core never uses data that it reads from a word written in the same clock, so any macro will do; the
 simulation returns wrong data in that case to prove it (`VG_SRAM_CHECK`).
 
-With the default parameters, 288 KB in total:
+288 KB in total in the full size, 147 KB in the small one:
 
-| Ports | Contents | SRAMs | Words x bits | Kbit | |
-|---|---|---|---|---|---|
-| `tct_*` | texture cache tags | 4 | 16 x 104 | 6.5 | write enable per way |
-| `tcd_*` | texture cache lines | 4 | 64 x 512 | 128.0 |  |
-| `mct_*` | mask cache tags | 1 | 8 x 52 | 0.4 | write enable per way |
-| `mcd_*` | mask cache lines | 1 | 16 x 512 | 8.0 |  |
-| `edg_*` | edges | 2 | 4096 x 125 | 1000.0 | one per tiler |
-| `lnk_*` | links of the edge lists | 2 | 4096 x 21 | 168.0 | one per tiler |
-| `wnd_*` | winding deltas | 64 | 512 x 16 | 512.0 | one per sample, two buffers |
-| `stp_*` | gradient stops as written | 1 | 2064 x 33 | 66.5 |  |
-| `rmp_*` | gradient intervals | 2 | 258 x 667 | 336.1 | two copies: two reads per clock |
-| `dst_*` | destination lines | 2 | 16 x 512 | 16.0 | write enable per bit |
-| `reg_*` | register copy for reading back | 1 | 2048 x 32 | 64.0 |  |
+| Ports | Contents | Full: SRAMs | Words x bits | Kbit | Small: SRAMs | Words x bits | Kbit | |
+|---|---|---|---|---|---|---|---|---|
+| `tct_*` | texture cache tags | 4 | 16 x 104 | 6.5 | 4 | 16 x 54 | 3.4 | write enable per way |
+| `tcd_*` | texture cache lines | 4 | 64 x 512 | 128.0 | 4 | 32 x 256 | 32.0 |  |
+| `mct_*` | mask cache tags | 1 | 8 x 52 | 0.4 | 1 | 8 x 27 | 0.2 | write enable per way |
+| `mcd_*` | mask cache lines | 1 | 16 x 512 | 8.0 | 1 | 8 x 256 | 2.0 |  |
+| `edg_*` | edges | 2 | 4096 x 125 | 1000.0 | 1 | 1024 x 125 | 125.0 | one per tiler |
+| `lnk_*` | links of the edge lists | 2 | 4096 x 21 | 168.0 | 1 | 1024 x 19 | 19.0 | one per tiler |
+| `wnd_*` | winding deltas | 64 | 512 x 16 | 512.0 | 64 | 512 x 16 | 512.0 | one per sample, two buffers |
+| `stp_*` | gradient stops as written | 1 | 2064 x 33 | 66.5 | 1 | 2064 x 33 | 66.5 |  |
+| `rmp_*` | gradient intervals | 2 | 258 x 667 | 336.1 | 2 | 258 x 667 | 336.1 | two copies: two reads per clock |
+| `dst_*` | destination lines | 2 | 16 x 512 | 16.0 | 2 | 16 x 512 | 16.0 | write enable per bit |
+| `reg_*` | register copy for reading back | 1 | 2048 x 32 | 64.0 | 1 | 2048 x 32 | 64.0 |  |
 
 To use macros, replace the contents of `vg_sram.sv`, or connect them to `vg_core` in place of `vg_top`.
 FIFOs, delay lines, the list heads of the edge store, and the valid bits and ages of the caches stay
@@ -223,8 +230,8 @@ whole surface with a scissor of 16x16 pixels 351.
 - Set the coverage buffer to 0 after a reset, and after an error in an operation that uses it.
 - Keep `SURF_WIDTH`, `SURF_SAMPLES`, `AA_SAMPLES` and `SURF_LAYOUT` the same from the first draw into the
   coverage buffer to its resolve.
-- `IMAGE_MODE` takes 0, 1, 2 (normal, multiply, stencil), which is what the driver writes, not the
-  `VGImageMode` values that the comment in `vg_reg.h` mentions.
+- With 32 samples per pixel, `MASK_ADDR` and `MASK_STRIDE` are multiples of 4.
+- `IMAGE_MODE` takes 0, 1, 2 (normal, multiply, stencil), not the `VGImageMode` values of OpenVG.
 - Ramp stops (`0x2000` and up) are write-only.
 
 ## Format
@@ -273,7 +280,9 @@ Run from the top folder:
 
 ```bash
 make rtl-check                       # lint, unit tests, examples, random tests, many shapes (1 to 2 min)
-make rtl-configs                     # random tests on 6 other sizes of caches, FIFOs and edge store (a few minutes)
+make rtl-check CONFIG=small          # the same on the small size of the core; CONFIG works for every target with rtl- and for tiger
+make rtl-configs                     # random tests on 9 other sets of parameters and options, the small size among them (a few minutes)
+make rtl-sizes                       # benchmark: the full size against the small one (a few minutes)
 make rtl-test TEST=A10101            # one CTS test on the C model and on the RTL
 make rtl-test TEST="A1 G2" CFG="1 6" # all tests whose IDs begin with A1 or G2, configs 1 and 6
 make rtl-cts                         # all CTS tests on all 48 configs (one to three hours)

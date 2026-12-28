@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_tiler.sv
 // Project : Tessara-VG
 // Module  : vg_tiler
@@ -45,6 +58,19 @@
 //   T_LOAD   read the next edges of these runs            T_DONE   shape finished
 //   T_WIN    load the edges of a window of bands
 //   T_ABORT  they do not fit: windows, a smaller one, or fallback
+//
+// Interface
+//   start, cfg, ar    new draw, its state, area to draw to (vg_area)
+//   i_v/i_r           edges from vg_fe; i_end: shape complete, i_last: draw complete
+//   j_v/j_r           to vg_raster: one edge, pixel row and sample group, or the end of a tile
+//   m_need, m_ok      the edge buffer in memory: two tilers use it one after the other
+//   wq_*, rq_*, rs_*  its lines
+//   xs .. ye, bb_v    bounds of the shapes drawn, for the resolve
+//   done, err         end of the draw; a shape had more than MAX_EDGES (262144) edges
+//   edg_*, lnk_*      SRAMs: edges, links of the lists
+//
+// Parameters: EAW, 2^EAW edges on the chip (6 to 14); LANES, samples per clock of the rasteriser.
+// RN = 16 runs fit into the edge buffer way; with more, all edges are read for each window.
 //==================================================================================================
 
 `ifdef VG_ASSERT

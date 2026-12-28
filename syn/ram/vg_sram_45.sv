@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_sram_45.sv
 // Project : Tessara-VG
 // Module  : vg_sram (for synthesis; replaces rtl/vg_sram.sv), vg_ram_bank
@@ -25,6 +38,9 @@
 // data must reach the latch in half a clock, and the way from the farthest bank takes most of it.
 // Writes happen while clk is low, reads while it is high (0) or before the next write (1), so a
 // word can be read one clock after it was written.
+//
+// Used only by synthesis (syn/Makefile), with the same ports and parameters as rtl/vg_sram.sv.
+// test_sram.sv compares both with random accesses.
 //==================================================================================================
 
 module vg_sram #(

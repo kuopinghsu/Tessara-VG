@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_grad.sv
 // Project : Tessara-VG
 // Module  : vg_grad
@@ -12,6 +25,16 @@
 // Radial: with p the position, f the focus and d = p - f, both relative to the circle,
 //   cr = p x f,  q = d.d - cr^2,  s = sqrt(q),  g = (f.d + s) * gd
 // and rho = length of the gradient of g.
+//
+// Interface
+//   vi/ri   pixel x, y
+//   vo/ro   position g and filter width rho, S.GF, in the order of the pixels
+//   gm ..   gradient matrix, focus and constants of the draw; they don't change while busy is 1
+//
+// Linear: position from two products, two stages; rho is a constant of the draw.
+// Radial: stages 1 to 9 prepare q and the derivatives, vg_sqrt_bank takes the roots, vg_div_bank
+// does the divisions; the divider gets as many units as it needs to keep up with the roots.
+// Parameter RU: iterative units per root (VG_ROOT_UNITS).
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -281,7 +304,7 @@ module vg_grad
     .QW (TQ),
     .C  (2),
     .T  (CW + 6),
-    .U  (RU + 1),
+    .U  ((23 * RU + 17) / 18),  // a division takes 23 clocks, a root 18
     .BPS(2)
   ) u_d (
     .clk,

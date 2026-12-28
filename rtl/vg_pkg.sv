@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_pkg.sv
 // Project : Tessara-VG
 // Module  : vg_pkg (package)
@@ -18,6 +31,22 @@
 //   ce              clock enable of a pipeline that stops as a whole when its output is not taken
 //   rq_*, rs_*      read request (line address) and response (line) of a memory client
 //   wq_*            write request: line address, line, byte enables
+//
+// Contents
+//   options     VG_* macros and their defaults, one set for the full and one for the small size; as
+//               constants OPT_*
+//   sizes       tile, samples, surface, edges, memory line, mip levels, ramp stops
+//   streams     edge_t, chunk_t, pix_t, piece_t, op_t: what one unit hands to the next
+//   colours     chan_t (U1.CF), col_t, cs_t (encoding), fmt_t (pixel format)
+//   state       draw_t, area_t, tex_t, level_t; state_t: all registers of an operation, fe_cfg_t:
+//               the part for vg_fe; ewa_t: shape of the elliptical filter
+//   functions   float -> fixed point (f2x, f2m, m2x, satw, clamp1), pixel formats (fmt_decode,
+//               pack, unpack, code2c, c2code), addresses in the tiled layout (tl_*)
+//   latencies   of the blocks in vg_color.sv, conv_lat()
+//   checks      fits, ufits, col_ok, pre_ok: for the assertions only
+//
+// An option can be set for the whole build, for example +define+VG_LANES=8.  +define+VG_SMALL
+// chooses the small size.  Compile this file after vg_rom_pkg.sv and before all modules.
 //==================================================================================================
 
 package vg_pkg;
@@ -25,47 +54,53 @@ package vg_pkg;
   export vg_rom_pkg::*;
 
   // ---- options --------------------------------------------------------------------------------
-  // The build of the chip can set all of them as macros, for example +define+VG_LANES=8.  Those up
-  // to RST_STAGES are also parameters of vg_top.  The pictures never depend on them.  The others
-  // trade LUTs for DSPs or for clocks; numbers of units are 1 or more.
+  // Two sets of values: full size, the default, and small with +define+VG_SMALL.  The build of the
+  // chip can also set each of them as a macro, for example +define+VG_LANES=8, on top of either
+  // set.  Those up to RST_STAGES are also parameters of vg_top.  The pictures never depend on them.
+  // The others trade LUTs for DSPs or for clocks; numbers of units are 1 or more.
+`ifdef VG_SMALL
+  `define VG_SET(FULL, SMALL) SMALL
+`else
+  `define VG_SET(FULL, SMALL) FULL
+`endif
 `ifndef VG_EAW
-  `define VG_EAW 12
+  `define VG_EAW `VG_SET(12, 10)
 `endif
 `ifndef VG_LANES
-  `define VG_LANES 16
+  `define VG_LANES `VG_SET(16, 8)
 `endif
 `ifndef VG_TILERS
-  `define VG_TILERS 2
+  `define VG_TILERS `VG_SET(2, 1)
 `endif
 `ifndef VG_TC_SIZE
-  `define VG_TC_SIZE 16384
+  `define VG_TC_SIZE `VG_SET(16384, 4096)
 `endif
 `ifndef VG_TC_WAYS
-  `define VG_TC_WAYS 4
+  `define VG_TC_WAYS `VG_SET(4, 2)
 `endif
 `ifndef VG_TC_LINE
-  `define VG_TC_LINE 64
+  `define VG_TC_LINE `VG_SET(64, 32)
 `endif
 `ifndef VG_MC_SIZE
-  `define VG_MC_SIZE 1024
+  `define VG_MC_SIZE `VG_SET(1024, 256)
 `endif
 `ifndef VG_MC_WAYS
-  `define VG_MC_WAYS 2
+  `define VG_MC_WAYS `VG_SET(2, 1)
 `endif
 `ifndef VG_MC_LINE
-  `define VG_MC_LINE 64
+  `define VG_MC_LINE `VG_SET(64, 32)
 `endif
 `ifndef VG_TC_RD
-  `define VG_TC_RD 0
+  `define VG_TC_RD `VG_SET(0, 16)
 `endif
 `ifndef VG_DST_RD
-  `define VG_DST_RD 16
+  `define VG_DST_RD `VG_SET(16, 8)
 `endif
 `ifndef VG_RQD
-  `define VG_RQD 4
+  `define VG_RQD `VG_SET(4, 2)
 `endif
 `ifndef VG_WQD
-  `define VG_WQD 16
+  `define VG_WQD `VG_SET(16, 8)
 `endif
 `ifndef VG_RST_STAGES
   `define VG_RST_STAGES 2
@@ -73,25 +108,28 @@ package vg_pkg;
 `ifndef VG_COLOR_DSP
   `define VG_COLOR_DSP 0
 `endif
+`ifndef VG_AHEAD
+  `define VG_AHEAD `VG_SET(128, 32)
+`endif
 `ifndef VG_PERSP_UNITS
-  `define VG_PERSP_UNITS 12
+  `define VG_PERSP_UNITS `VG_SET(12, 4)
 `endif
 `ifndef VG_SCALE_UNITS
-  `define VG_SCALE_UNITS 4
+  `define VG_SCALE_UNITS `VG_SET(4, 1)
 `endif
 `ifndef VG_FILTER_UNITS
-  `define VG_FILTER_UNITS 4
+  `define VG_FILTER_UNITS `VG_SET(4, 1)
 `endif
 `ifndef VG_EWA_ENGINES
-  `define VG_EWA_ENGINES 2
+  `define VG_EWA_ENGINES `VG_SET(2, 1)
 `endif
 `ifndef VG_EDGE_UNITS
-  `define VG_EDGE_UNITS 8
+  `define VG_EDGE_UNITS `VG_SET(8, 2)
 `endif
 `ifndef VG_ROOT_UNITS
-  `define VG_ROOT_UNITS 10
+  `define VG_ROOT_UNITS `VG_SET(10, 4)
 `endif
-  localparam int OPT_EAW = `VG_EAW;  // edge store: 2^EAW edges
+  localparam int OPT_EAW = `VG_EAW;  // edge store: 2^EAW edges, 6 to 14
   localparam int OPT_LANES = `VG_LANES;  // samples tested per clock: 8, 16, 32
   localparam int OPT_TILERS = `VG_TILERS;  // 2: front end works one operation ahead; 1: it doesn't
   localparam int OPT_TC_SIZE = `VG_TC_SIZE;  // texture cache: bytes, a power of 2
@@ -106,6 +144,7 @@ package vg_pkg;
   localparam int OPT_WQD = `VG_WQD;  // lines to write, 2 to 128
   localparam int OPT_RST_STAGES = `VG_RST_STAGES;  // stages of the reset synchroniser, at least 2
   localparam bit OPT_COLOR_DSP = (`VG_COLOR_DSP) != 0;  // vg_unpremul with 0: dividers, 1: DSPs
+  localparam int OPT_AHEAD = `VG_AHEAD;  // pixels that can wait for memory in each unit, 8 to 128
   localparam int OPT_PERSP_UNITS = `VG_PERSP_UNITS;  // vg_tex: divider for perspective
   localparam int OPT_SCALE_UNITS = `VG_SCALE_UNITS;  // vg_tex: dividers for mip levels
   localparam int OPT_FILTER_UNITS = `VG_FILTER_UNITS;  // vg_tex: divider behind the EWA filter
@@ -157,7 +196,7 @@ package vg_pkg;
   // ---- raster output: pixels of one tile row with the same coverage -----------------------------
   typedef struct packed {
     logic [7:0]        sh;   // number of the shape
-    logic [XW-1:0]     x;    // tile origin
+    logic [XW-1:0]     x;    // tile origin; from vg_resolve: first pixel of the word
     logic [XW-1:0]     y;
     logic [TILE_W-1:0] px;   // pixels to draw
     logic [NSMP-1:0]   smp;  // covered samples
@@ -258,7 +297,7 @@ package vg_pkg;
     fmt_t        fmt;              // texel format
     logic        tl;               // stored in tiles
     logic [2:0]  orgy;             // first row of the image in its storage
-    logic [31:0] orgx;             // first texel of the image in its storage row
+    logic [13:0] orgx;             // first texel of the image in its storage row
     logic [1:0]  tiling, quality;  // 0 fill 1 pad 2 repeat 3 reflect; 0 nearest 1 bilinear 2 EWA
     logic [3:0]  levels;           // mip levels present
     logic        proj;             // the matrix is not affine

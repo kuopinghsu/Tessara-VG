@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_ctl.sv
 // Project : Tessara-VG
 // Module  : vg_ctl
@@ -22,6 +35,24 @@
 //
 // AXI error response: every operation that has started is given up.  No new transactions; when the
 // open ones are finished, all units are reset, and one end of operation with an error is reported.
+//
+// States of the back part (cs)
+//   C_IDLE -> C_LOAD the copy settles -> C_START -> C_RUN draw -> C_FLUSH write back -> C_END
+//   after an AXI error, from any state: C_STOP drain -> C_RESET -> C_CLEAR -> C_END
+// States of the front part (fs)
+//   F_IDLE -> F_LOAD the copy settles -> F_RUN vg_fe reads the path
+//
+// Interface
+//   go_*          start commands from vg_regs, only while no operation waits; rel frees the
+//                 registers
+//   ld_f, start_f, ft    front part: copy the registers, start, number of the tiler
+//   ld_b, start_b, bt    back part: the same; attach connects the rasteriser to tiler bt
+//   *_busy, ready        state of the units
+//   mem_err, halt, mem_quiet, unit_rst_n    stop after an AXI error
+//   busy*, done, err, bus_err               for STATUS, the interrupts and the counters
+//
+// A part starts LAT + 1 clocks after its load pulse (LAT = 4), see vg_ctx.
+// Parameter NT: 2 tilers, operations overlap; 1 tiler, they don't.
 //==================================================================================================
 
 `ifdef VG_ASSERT

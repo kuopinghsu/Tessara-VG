@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_list.sv
 // Project : Tessara-VG
 // Module  : vg_list
@@ -9,6 +22,20 @@
 // An entry has two 32-bit words, the register address and the value; 8 entries make a memory line.
 // The entries go to the registers in order, one per clock.  A write that has to wait for the
 // registers (see vg_regs) stops the list, so operations need no other synchronisation.
+//
+// After an AXI error response (halt) the list is given up with the operations.  So is a list that
+// starts while the core still stops: its first request could not leave vg_axi, and vg_ctl waits
+// until nothing is left there.
+//
+// Interface
+//   start, addr, n    take a list: first line (address / 64), number of entries; not while halt is
+//                     1
+//   rq_*, rs_*        lines of the list
+//   w_v/w_r           register write: byte address and value
+//   busy              entries, requests or answers are left
+//
+// At most LINES lines are requested ahead; vg_axi must have room for them.  vg_regs starts it when
+// software writes the start register of the list.
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -27,7 +54,7 @@ module vg_list
   input  logic           start,  // take addr and n
   input  logic [LAW-1:0] addr,   // first line
   input  logic [   31:0] n,      // number of entries
-  input  logic           halt,   // stop: deliver nothing more
+  input  logic           halt,   // stop: deliver nothing more, start no list
   output logic           busy,
   // memory
   output logic           rq_v,
@@ -64,7 +91,7 @@ module vg_list
       credit <= CW'(LINES);
       left   <= '0;
       ix     <= '0;
-    end else if (start) begin
+    end else if (start && !halt) begin
       la   <= addr;
       nl   <= {1'b0, n[31:3]} + 30'(n[2:0] != 0);
       left <= n;
@@ -110,6 +137,6 @@ module vg_list
   // a register write waits until it is taken; only a bus error withdraws it
   `VG_CHK(a_write, $past(w_v && !w_r) && !halt |-> w_v && $stable({w_a, w_d}), "a write is lost")
   // each entry gives one register write
-  `VG_BALANCE(a_entries, ck_n, start ? 48'(n) : 48'd0, w_v && w_r, !busy)
+  `VG_BALANCE(a_entries, ck_n, start && !halt ? 48'(n) : 48'd0, w_v && w_r, !busy)
 `endif
 endmodule

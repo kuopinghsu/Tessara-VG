@@ -318,7 +318,7 @@ static void ewa_setup(vgc_tex_t *t, int64_t u, int64_t v, int64_t w)
         int64_t n = t->m[px[i]];
         if (t->proj) {
             int64_t p = i & 1 ? v : u;                  /* S.UF */
-            n -= (int64_t)(((s128)p * t->m[6 + col]) >> VG_UF);
+            n = (int64_t)((uint64_t)n - (uint64_t)(((s128)p * t->m[6 + col]) >> VG_UF));    /* modulo 2^64, as in the RTL */
             n = w ? sat((s128)n * (1 << EF) / w, 63) : 0;
         } else n = (n + ((int64_t)1 << (MF - EF) >> 1)) >> (MF - EF);
         n = sat(n, EF + 17) * 5 / 4;                    /* pixel filter radius 1.25 */
@@ -400,14 +400,16 @@ static void tex_sample(vgc_tex_t *t, int x, int y, vgc_col_t *out)
     if (!t->ewa_ok) return;
     int lv = t->ewa_level;
     int64_t U0 = u * ((int64_t)1 << (32 - VG_UF)) >> 8, V0 = v * ((int64_t)1 << (32 - VG_UF)) >> 8;       /* S.24 */
-    if (lv) { U0 = U0 * t->lv[lv].w / t->lv[0].w; V0 = V0 * t->lv[lv].h / t->lv[0].h; }
+    if (lv) {                                                               /* the products have up to 68 bits */
+        U0 = (int64_t)((s128)U0 * t->lv[lv].w / t->lv[0].w); V0 = (int64_t)((s128)V0 * t->lv[lv].h / t->lv[0].h);
+    }
     int64_t us = (int64_t)t->ewa_usize << (24 - EF), vs = (int64_t)t->ewa_vsize << (24 - EF), hf = 1 << 23;
     int u1 = (int)((U0 - us + hf) >> 24), u2 = (int)((U0 + us + hf) >> 24);
     int v1 = (int)((V0 - vs + hf) >> 24), v2 = (int)((V0 + vs + hf) >> 24);
     int64_t A = t->ewa_a, B = t->ewa_b, C = t->ewa_c, sum = 0, r = 0, g = 0, b = 0, a = 0;
     int64_t U = (int64_t)u1 * (1 << 24) - U0 + hf;                              /* S.24 */
     const int64_t q1 = (int64_t)1 << 30;
-    for (int j = v1; j < v2; j++) {                                         /* <= 2*112 rows */
+    for (int j = v1; j < v2; j++) {                                         /* <= 317 rows */
         int64_t V = (int64_t)j * (1 << 24) - V0 + hf;
         int64_t DQ = SIG(42, (int64_t)(((s128)A * (2 * SIG(33, U) + (1 << 24)) + (s128)B * SIG(33, V)) >> 24));
         int64_t Q  = SIG(50, (int64_t)(((s128)C * V * V + (s128)B * U * V + (s128)A * U * U) >> 48));
@@ -1079,7 +1081,7 @@ static void tex_setup(vg_core_t *c, int u)
     vgc_tex_t *t = &c->tex[u];
     const uint32_t *r = &c->rf[VG_REG_TEX(u, 0) / 4];
     fmt_decode(&t->fmt, r[VG_TEX_PIXBITS / 4], r[VG_TEX_PIXSHIFT / 4]);
-    t->orgx = (int)r[VG_TEX_ORG_X / 4]; t->orgy = (int)(r[VG_TEX_ORG_Y / 4] & 7);
+    t->orgx = (int)(r[VG_TEX_ORG_X / 4] & 0x3FFF); t->orgy = (int)(r[VG_TEX_ORG_Y / 4] & 7);
     t->tiled = (int)(r[VG_TEX_LAYOUT / 4] & 1);
     t->tiling = (int)(r[VG_TEX_TILING / 4] & 3);
     t->quality = (int)(r[VG_TEX_QUALITY / 4] & 3);
@@ -1106,6 +1108,7 @@ static void ramp_setup(vg_core_t *c)
         vgc_stop_t *s = &c->ramp[i];
         s->ofs = (int32_t)reg_f(c, VG_REG_RAMP_STOP(i, 0), VG_GF, VG_GF + 2);
         s->ofs = imin(imax(s->ofs, 0), GONE);
+        if (i && s->ofs < s[-1].ofs) s->ofs = s[-1].ofs;    /* stops out of order: no interval has a negative length */
         s->c.r = clamp1(reg_f(c, VG_REG_RAMP_STOP(i, 1), VG_CF, VG_CF + 2)); s->c.g = clamp1(reg_f(c, VG_REG_RAMP_STOP(i, 2), VG_CF, VG_CF + 2));
         s->c.b = clamp1(reg_f(c, VG_REG_RAMP_STOP(i, 3), VG_CF, VG_CF + 2)); s->c.a = clamp1(reg_f(c, VG_REG_RAMP_STOP(i, 4), VG_CF, VG_CF + 2));
         s->c.f = SRGB;
@@ -1140,11 +1143,14 @@ static void area_setup(vg_core_t *c)
     c->ay0 = (int)y0; c->ay1 = y1 < c->h ? (int)y1 : c->h;
 }
 
+/* Values out of range: sizes and counts are limited to the largest one, modes use their lowest bits. */
+static int limit(uint32_t v, int max) { return v > (uint32_t)max ? max : (int)v; }
+
 static void setup(vg_core_t *c)
 {
     const uint32_t *r = c->rf;
     c->error = 0; c->memo = 0; c->perf_edges = 0;
-    c->w = imin((int)r[VG_REG_SURF_WIDTH / 4], VG_MAX_DIM); c->h = imin((int)r[VG_REG_SURF_HEIGHT / 4], VG_MAX_DIM);
+    c->w = limit(r[VG_REG_SURF_WIDTH / 4], VG_MAX_DIM); c->h = limit(r[VG_REG_SURF_HEIGHT / 4], VG_MAX_DIM);
     fmt_decode(&c->sfmt, r[VG_REG_SURF_PIXBITS / 4], r[VG_REG_SURF_PIXSHIFT / 4]);
     c->surf_tiled = (r[VG_REG_SURF_LAYOUT / 4] & VG_LAYOUT_SURF) != 0;
     c->cov_tiled = (r[VG_REG_SURF_LAYOUT / 4] & VG_LAYOUT_COV) != 0;
@@ -1153,7 +1159,7 @@ static void setup(vg_core_t *c)
     c->sink = (int)r[VG_REG_RASTER_SINK / 4] & 1;
     c->even_odd = r[VG_REG_FILL_RULE / 4] == VG_REG_FILL_EVEN_ODD;
     c->blend = (int)r[VG_REG_BLEND_MODE / 4];
-    c->scissor_n = r[VG_REG_SCISSOR_EN / 4] & 1 ? imin((int)r[VG_REG_SCISSOR_COUNT / 4], VG_MAX_SCISSOR) : -1;
+    c->scissor_n = r[VG_REG_SCISSOR_EN / 4] & 1 ? limit(r[VG_REG_SCISSOR_COUNT / 4], VG_MAX_SCISSOR) : -1;
     for (int i = 0; i < VG_MAX_SCISSOR; i++)
         for (int k = 0; k < 4; k++) c->scis[i][k] = (int32_t)r[VG_REG_SCISSOR_RECT(i, k) / 4];
     area_setup(c);
@@ -1172,8 +1178,8 @@ static void setup(vg_core_t *c)
     c->xform_en = r[VG_REG_COLOR_XFORM_EN / 4] & 1;
     for (int i = 0; i < 8; i++) c->xform[i] = reg_f(c, VG_REG_COLOR_XFORM_0 + 4 * i, i < 4 ? 16 : VG_CF, i < 4 ? 24 : VG_CF + 2);
 
-    c->paint = (int)r[VG_REG_GRAD_TYPE / 4];
-    c->spread = (int)r[VG_REG_GRAD_SPREAD / 4];
+    c->paint = (int)(r[VG_REG_GRAD_TYPE / 4] & 3);
+    c->spread = imin((int)(r[VG_REG_GRAD_SPREAD / 4] & 3), 2);
     c->solid.r = clamp1(reg_f(c, VG_REG_FILL_COLOR_R_F, VG_CF, VG_CF + 2)); c->solid.g = clamp1(reg_f(c, VG_REG_FILL_COLOR_G_F, VG_CF, VG_CF + 2));
     c->solid.b = clamp1(reg_f(c, VG_REG_FILL_COLOR_B_F, VG_CF, VG_CF + 2)); c->solid.a = clamp1(reg_f(c, VG_REG_FILL_COLOR_A_F, VG_CF, VG_CF + 2));
     c->solid.f = SRGB;
@@ -1187,7 +1193,7 @@ static void setup(vg_core_t *c)
         c->g_fx = (int32_t)reg_f(c, VG_REG_GRAD_FX, VG_RF, VG_RF + 2); c->g_fy = (int32_t)reg_f(c, VG_REG_GRAD_FY, VG_RF, VG_RF + 2);
         c->g_d = reg_f(c, VG_REG_GRAD_D, VG_RF, VG_RF + 11);
     }
-    c->image_en = r[VG_REG_IMAGE_EN / 4] & 1; c->image_mode = (int)r[VG_REG_IMAGE_MODE / 4];
+    c->image_en = r[VG_REG_IMAGE_EN / 4] & 1; c->image_mode = (int)(r[VG_REG_IMAGE_MODE / 4] & 3);
     if (c->image_en) tex_setup(c, VG_TEX_IMAGE);
     if (c->paint == VG_GRAD_PATTERN) tex_setup(c, VG_TEX_PATTERN);
 

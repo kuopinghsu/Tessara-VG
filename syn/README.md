@@ -146,14 +146,20 @@ A free part of a block above its SRAMs (`middle` in `chip.txt`) is closed to cel
 
 The clock gets a tree, and so does every gated clock with more than 40 latches; the many small ones are driven
 by their clock gate alone. The tree moves clock gates to their latches, which leaves long wires in front of them, so slow
-signals are repaired once more behind it. In a block global routing first holds back half of the tracks on metal2
-and metal3 and a quarter above. If the wires don't fit, it tries again with less held back, twice at most. In the chip it starts
-with the least, because the channels are its bottleneck. On its thick layers nothing is held back, but the tracks
-beside the wide power stripes are closed, which the design rules forbid and the router does not know. The kit's
-quick value for the capacitance of metal10 is 4 to 9 times what its own extraction rules say, so the flow uses that
-of metal9 for the estimates; the final timing comes from the extraction. A block that is too slow
-once the detours of its wires are known is repaired again, and the changed nets get new routes. If that makes it slower,
-the state before the repair counts. Long wires go to the upper layers, because their resistance decides how fast they are.
+signals are repaired once more behind it.
+
+In a block global routing first holds back half of the tracks on metal2 and metal3 and a quarter above. If the wires
+don't fit, it tries again with less held back, twice at most. A block that is too slow once the detours of its wires are
+known is repaired again, and the changed nets get new routes. If that makes it slower, the state before the repair
+counts. Long wires go to the upper layers, because their resistance decides how fast they are.
+
+In the chip the channels between the blocks are the bottleneck, so little is held back, and nothing on the thick layers.
+There only the clock and the 2 % of the nets with the least slack get the thick layers on purpose; with all long wires
+the router would fill them beyond their tracks. The tracks beside the wide power stripes are closed for the global
+router (`block_beside_power`): the design rules forbid wires there, and it does not know that. The power stripes on metal8
+and metal9 are few and wide, because each one costs 1.5 um on both sides however wide it is. The kit's quick value for the
+capacitance of metal10 is 4 to 9 times what its own extraction rules say, so the flow uses that of metal9 for the
+estimates; the final timing comes from the extraction.
 
 `scripts/clock.txt` has settings for blocks that need something else than the others. `one_tree`: by itself
 the tool builds one tree for SRAMs and clock gates and another one for flip-flops, and holds one of them back to line them
@@ -172,9 +178,13 @@ The ports of the chip are timed against a clock `io` that is as late as the cloc
 logic around the core has a clock tree of the same length. Without that, the delay of the tree would count
 against every output and in favour of every input.
 
-Block outputs on a path that is too slow get a strong buffer right behind them in the chip (`buffer_outputs`). The
-configuration registers have four clocks to reach the other blocks, because they only change while the engine that reads them is idle; the
-chip needs that exception as well as the blocks (`quiet.txt`, `QUIET_DIR` in `vg_top.sdc`).
+Before routing the tool leaves out the resistance of every wire that ends at a block. A wire of 2.9 mm then costs nothing,
+and 0.7 ns once it is routed, so the timing repair does not see it. `buffer_wires` works it out from the length: the slack
+must leave 0.05 ns and 0.55 ns per mm, measured on the routed chip. Where it doesn't, a buffer goes behind the output of
+the block, and one more every 0.7 mm on the way to the load, at places in the channels that cost no detour.
+
+The configuration registers have four clocks to reach the other blocks, because they only change while the engine that
+reads them is idle; the chip needs that exception as well as the blocks (`quiet.txt`, `QUIET_DIR` in `vg_top.sdc`).
 
 Detailed routing makes wires longer than global routing expects, and blocks came out up to 0.15 ns slower than their
 estimate. So all steps up to the router keep 0.07 ns of the clock period free (`ROUTE_RESERVE`). The last report, with

@@ -106,13 +106,12 @@ If you change the core, change `sw/cmodel/vg_core.c` and `rtl/` together: they m
 
 Copyright (C) 2026 Kuoping Hsu
 
-Tessara-VG is free software: you can redistribute it and/or modify it under the terms of the
-[GNU Lesser General Public License](LICENSE) as published by the Free Software Foundation, either version 2.1 of the
-licence, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY
-WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the licence
-for details.
+Tessara-VG is licensed under the [Apache License, Version 2.0](LICENSE). You may use, change and pass it on, also in
+products and as hardware, if you keep the notices and say what you have changed. The licence contains a grant of patent
+rights by the contributors. The software and the hardware description are distributed on an "AS IS" basis, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the licence for details.
 
-These parts are the work of others. The LGPL doesn't apply to them; they keep their own terms:
+These parts are the work of others. The licence above doesn't apply to them; they keep their own terms:
 
 | Part | Terms |
 |---|---|
@@ -122,5 +121,6 @@ These parts are the work of others. The LGPL doesn't apply to them; they keep th
 | `docs/openvg_1_1_spec.*` | Khronos Group; the header files printed in it have a permissive licence |
 | `syn/lib/` | made by [OpenRAM](https://github.com/VLSIDA/OpenRAM) (BSD 3-Clause) from its FreePDK45 kit (Apache 2.0) |
 
-The LGPL allows combining this project with the tiger. If you pass on such a program, for example one that `make tiger`
-builds, the GNU GPL, version 2, applies to it as a whole.
+The path data of the tiger can't be licensed together with this project: the Free Software Foundation regards the
+Apache License 2.0 and the GNU GPL, version 2, as incompatible. `make tiger` is fine for your own use, but don't pass on
+the programs that it builds.

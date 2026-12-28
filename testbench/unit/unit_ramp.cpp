@@ -28,6 +28,7 @@ int main(int argc, char **argv)
             static uint32_t st[258][5]; static float o[258];
             for (int k = 0; k < ns; k++) o[k] = rnd() % 6 == 0 && k ? o[k - 1] : u01();
             std::sort(o, o + ns); if (rnd() % 4) { o[0] = 0; o[ns - 1] = 1; }
+            if (rnd() % 4 == 0) for (int k = 0; k < 2; k++) { int a = rnd() % ns, b = std::min<int>(ns - 1, a + 1 + rnd() % 3); std::swap(o[a], o[b]); }  /* out of order */
             for (int k = 0; k < ns; k++) { st[k][0] = fb(o[k]); for (int j = 1; j < 5; j++) st[k][j] = fb(rnd() % 4 ? u01() : (float)(rnd() & 1)); }
             shim_ramp_setup(st, ns, pre, spread);
             t.n_stops = ns; t.pre = pre; t.spread = spread;

@@ -23,6 +23,7 @@
 # The exit code is 0 only if every operation gave the same result as the C core.
 kind=$1 dir=$2
 cd "$dir" || exit 2
+case $kind in scenes | fuzz | shapes | perf) [ -x "$kind" ] || { echo "$dir/$kind is missing: build it with make"; exit 2; } ;; esac
 r=0
 verdict() {             # LOG NAME
     grep '^vg_sim\|^  ' "$1" | tail -n 30 | sed "s/^/$2: /"

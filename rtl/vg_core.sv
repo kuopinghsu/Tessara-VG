@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_core.sv
 // Project : Tessara-VG
 // Module  : vg_core
@@ -24,6 +37,23 @@
 // SRAM ports: we/wa/wd write, re/ra/rd read, data one clock after re and held until the next re
 // (see vg_sram).  Memories that are read in the same clock (FIFOs, delay lines, list heads) stay
 // inside.
+//
+// Clients of vg_axi; the number is the AXI ID
+//   read    0 path   1 edge buffer   2 coverage buffer   3 mask   4 texture   5 destination
+//           6 command list
+//   write   0 edge buffer   1 coverage buffer   2 destination
+//
+// Parameters: sizes of the edge store, the caches and the FIFOs, and the number of tilers.
+// Defaults come from vg_pkg; an illegal value stops the build with a message.  They change size and
+// speed, never the picture.
+//
+// Limits: surface 16384 x 16384 pixels, 32 samples per pixel, 262144 edges per shape, 15 mip
+// levels, 258 stops per ramp, 32 scissor rectangles.
+//
+// Clock and reset: one clock, rising edge.  rst_n is asserted at any time and must be released
+// synchronously to clk; vg_top has a synchroniser for that.  After reset the core writes the
+// register copy (2048 clocks) and clears the winding SRAMs (512 clocks); until then the slave
+// accepts nothing.
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -101,7 +131,7 @@ module vg_core
   input  logic [      127:0]                         m_rdata,
   input  logic [        3:0]                         m_rid,
   input  logic                                       m_rlast,
-  input  logic [        1:0]                         m_rresp,    // not used
+  input  logic [        1:0]                         m_rresp,    // bit 1: error
   // AXI4 master: write address, bursts of 1 to 4 beats
   output logic                                       m_awvalid,
   input  logic                                       m_awready,
@@ -120,7 +150,7 @@ module vg_core
   input  logic                                       m_bvalid,
   output logic                                       m_bready,   // always 1
   input  logic [        3:0]                         m_bid,
-  input  logic [        1:0]                         m_bresp,    // not used
+  input  logic [        1:0]                         m_bresp,    // bit 1: error
   // SRAM: texture cache tags, 4 banks, 2^TC_SW words of TC_WAYS tags, write enable per way
   output logic [        3:0][TC_WAYS-1:0]            tct_we,
   output logic [        3:0][  TC_SW-1:0]            tct_wa,
@@ -237,6 +267,13 @@ module vg_core
   end
   if (!p2(RQD) || RQD < 2 || !p2(WQD) || WQD < 2 || WQD > 128) begin : g_c5
     $error("RQD, WQD: a power of 2, 2 or more");
+  end
+  // not more: shapes in the blend unit are told apart by a number of 8 bits
+  if (!p2(OPT_AHEAD) || OPT_AHEAD < 8 || OPT_AHEAD > 128) begin : g_c9
+    $error("VG_AHEAD: 8 to 128, a power of 2");
+  end
+  if (EAW < 6 || EAW > 14) begin : g_c10
+    $error("EAW: 6 to 14");
   end
   if (OPT_PERSP_UNITS < 1 || OPT_SCALE_UNITS < 1 || OPT_FILTER_UNITS < 1 || OPT_EWA_ENGINES < 1 ||
       OPT_EDGE_UNITS < 1 || OPT_ROOT_UNITS < 1) begin : g_c7
@@ -427,7 +464,9 @@ module vg_core
     .DW (MDW),
     .RQD(RQD),
     .WQD(WQD),
-    .RD ({8'd4, 8'(DST_RD), 8'(TC_RD), 8'(256 / MC_LINE), 8'd4, 8'd16, 8'd4}),
+    .RD ({
+      8'd4, 8'(DST_RD), 8'(TC_RD), 8'(256 / MC_LINE), 8'(DST_RD < 16 ? DST_RD : 16), 8'd16, 8'd4
+    }),
     .RB ({8'(LINE_B), 8'(LINE_B), 8'(TC_LINE), 8'(MC_LINE), 8'(LINE_B), 8'(LINE_B), 8'(LINE_B)})
   ) u_mem (
     .clk,

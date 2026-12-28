@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_rop.sv
 // Project : Tessara-VG
 // Module  : vg_rop
@@ -29,6 +42,17 @@
 //
 // Coverage buffer (sink): an operation writes only the bits it sets.  It needs neither the old
 // value nor the result of an older shape, so it never waits for one, and all its items are one job.
+//
+// Interface
+//   i_v/i_r       operations (op_t) from vg_split
+//   rq_*, rs_*    destination lines, only those that a result depends on
+//   wq_*, w_done  lines to memory with byte enables; a line is not read again before w_done
+//   flush, idle   end of the draw: write everything back; nothing is left
+//   dst_*         SRAMs: two banks of N / 2 lines, write enable per bit
+//
+// Blend pipe, fixed length BL, no stalls: unpack -> premultiply -> factors -> products -> sum ->
+// mix with the coverage in linear light -> back to the surface format.
+// Parameters: N line slots, DEPTH operations that can wait for their line (VG_AHEAD).
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -38,8 +62,8 @@
 module vg_rop
   import vg_pkg::*, vg_rom_pkg::*;
 #(
-  parameter int N     = 32,  // line slots (a power of 2)
-  parameter int DEPTH = 128  // operations that can wait for their line
+  parameter int N     = 32,        // line slots (a power of 2)
+  parameter int DEPTH = OPT_AHEAD  // operations that can wait for their line
 ) (
   // clock and reset
   input  logic                                 clk,
@@ -78,8 +102,15 @@ module vg_rop
   input  logic  [          1:0][       LW-1:0] dst_rd
 );
 
-  // NO: writes in flight
-  localparam int SW = $clog2(N), CW = $clog2(DEPTH) + 3, NO = 16, OW = $clog2(NO);
+  // L1: to linear light, L2: back to the surface encoding, BL: stages of the blend pipe
+  localparam int L1 = conv_lat(1'b1, 1'b0, 1'b0), L2 = conv_lat(1'b0, 1'b0, 1'b1);
+  localparam int BL = 1 + PRE_LAT + 3 + L1 + 2 + L2 + 1;
+  // NO: writes in flight; CW: bits for the operations between FIFO and the end of the blend pipe
+  localparam int SW = $clog2(N), CW = $clog2(DEPTH + BL + 8), NO = 16, OW = $clog2(NO);
+  // two shapes in this unit must not have the same number
+  if (DEPTH + BL + 8 > 1 << 8) begin : g_err
+    $error("vg_rop: DEPTH is too large for shape numbers of 8 bits");
+  end
   typedef logic [SW-1:0] slot_t;
   // The state of the draw changes only while this unit is idle.
   logic       sink;
@@ -514,9 +545,6 @@ module vg_rop
   end
 
   // ==== blend pipe: no stalls ====================================================================
-  // L1: to linear light, L2: back to the surface encoding
-  localparam int L1 = conv_lat(1'b1, 1'b0, 1'b0), L2 = conv_lat(1'b0, 1'b0, 1'b1);
-  localparam int BL = 1 + PRE_LAT + 3 + L1 + 2 + L2 + 1;  // stages
   logic [BL:0] bv;
   logic        bb;
   rt_t         l_t;
@@ -559,7 +587,7 @@ module vg_rop
   );
 
   always_ff @(posedge clk) begin
-    d1  <= unpack(v0, cfg.sfmt);
+    d1  <= l.o.nf ? '0 : unpack(v0, cfg.sfmt);  // nf: the line was not read, its value is unknown
     or1 <= l.o.s[31:0];
   end
 

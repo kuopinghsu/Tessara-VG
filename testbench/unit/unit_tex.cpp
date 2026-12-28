@@ -34,19 +34,22 @@ int main(int argc, char **argv)
         for (int u = 0; u < 2; u++) {
             memset(r[u], 0, sizeof r[u]); uint32_t *p = r[u]; int f = rnd() % 11, l2 = fm[f][0] >> 20 & 7;
             int w = 1 + rnd() % (big ? 400 : 60), h = 1 + rnd() % (big ? 300 : 60), org = rnd() % 3 ? 0 : rnd() % 40; if (rnd() & 1) { w = 1 << rnd() % (big ? 9 : 7); h = 1 << rnd() % (big ? 9 : 7); }
+            int huge = rnd() % 10 == 0; if (huge) { w = 16384 >> rnd() % 3; h = 1 + rnd() % 16384; }       // and far away from it: the widest products
             p[VG_TEX_PIXBITS / 4] = fm[f][0]; p[VG_TEX_PIXSHIFT / 4] = fm[f][1]; p[VG_TEX_ORG_X / 4] = org; p[VG_TEX_TILING / 4] = rnd() & 3;
-            int tl = rnd() % 3 == 0, oy = rnd() % 3 ? 0 : rnd() % 8; p[VG_TEX_LAYOUT / 4] = tl; p[VG_TEX_ORG_Y / 4] = oy;
+            int tl = !huge && rnd() % 3 == 0, oy = rnd() % 3 ? 0 : rnd() % 8; p[VG_TEX_LAYOUT / 4] = tl; p[VG_TEX_ORG_Y / 4] = oy;
             int qu = only >= 0 ? only : rnd() % 4 ? q : rnd() % 3; p[VG_TEX_QUALITY / 4] = qu; if (en >> u & 1) kinds |= 1 << qu;
             int lv = qu == 2 ? 1 + rnd() % 8 : 1; p[VG_TEX_LEVELS / 4] = lv;
             for (int l = 0; l < lv; l++) {
                 int lw = w >> l ? w >> l : 1, lh = h >> l ? h >> l : 1, st = (((lw + (l ? 0 : org)) << l2) + 31) / 32 * 4 + 4 * (rnd() % 3); uint32_t a = 4 * (rnd() % 1000) + 200000u * (l > 3 ? 3 : l) + 1600000u * u;
                 if (l == 0 && (long)st * h > 700000) st = 700000 / h & ~3;
+                if (huge && (long)st * lh > 120000) st = 120000 / lh & ~3;          // the rows overlap
                 if (tl) { st = (int)VG_TILED_STRIDE(((size_t)(lw + (l ? 0 : org)) << l2) / 8 + 1) + 256 * (rnd() % 2); a = (a + 2047) & ~2047u; }
                 else if (rnd() % 4 == 0) { a += st * (lh - 1 + oy); st = -st; }   // upside down: row 0, behind the offset, is the last one
                 p[VG_TEX_LV(l, 0) / 4] = a; p[VG_TEX_LV(l, 1) / 4] = st; p[VG_TEX_LV(l, 2) / 4] = lw; p[VG_TEX_LV(l, 3) / 4] = lh;
             }
             float sc = powf(2.0f, sg(rnd() % 3 ? 1 : 3)), an = rnd() % 3 ? 0 : sg(3.2f), sx = sc * (rnd() % 4 ? 1 : 1 + u01() * 4), tx = sg(200), ty = sg(200);
-            if (rnd() % 3 == 0) { sc = sx = 1; tx = floorf(tx); ty = floorf(ty); }
+            if (huge) { sc = sx = 4 + u01() * 8; if (rnd() % 2) { tx = sg(3e8); ty = sg(3e8); } }
+            else if (rnd() % 3 == 0) { sc = sx = 1; tx = floorf(tx); ty = floorf(ty); }
             float M[9] = { sx * cosf(an), -sc * sinf(an), tx, sx * sinf(an), sc * cosf(an), ty, 0, 0, 1 };
             if (rnd() % 4 == 0) { M[6] = sg(0.004f); M[7] = sg(0.004f); M[8] = 1 + sg(0.5f); p[VG_TEX_PROJ / 4] = 1; if (en >> u & 1) pj = true; }
             for (int k = 0; k < 9; k++) p[VG_TEX_MATRIX(k) / 4] = fb(M[k]);

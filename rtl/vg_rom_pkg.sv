@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_rom_pkg.sv
 // Project : Tessara-VG
 // Package : vg_rom_pkg
@@ -10,7 +23,19 @@
 // there and run
 //   python3 rtl/gen_rom_pkg.py > rtl/vg_rom_pkg.sv
 //
-// Tables for interpolation hold {base, step} in one word, so that one read gives both.
+// Contents
+//   VF, CF, ..      fraction bits of the number formats: vertices, colours, matrices, ..
+//   ROM_INV         sRGB -> linear light, 1024 intervals
+//   ROM_FWD         linear light -> sRGB, 10 octaves of 128 intervals
+//   ROM_EWA         exp(-5 Q), weight of a texel in the elliptical filter, 512 intervals
+//   ROM_ATAN        angles of the CORDIC steps; CORDIC_K: its gain, taken out in advance
+//   SMP_*_X, _Y     offsets of the samples in a pixel for the patterns better, faster, ms4, ms32;
+//                   _R: largest vertical offset, SMP_BETTER_W: weights, their sum is 1.0
+//   Q_FWD_*, Q_INV_*, Q_LUM_*   line near 0 of the sRGB curves, weights of the luminance, U.24
+//
+// Tables for interpolation hold {base, step} in one word, so that one read gives both.  They are
+// constants, not SRAMs: synthesis makes logic of them, or block RAM where the reading unit has a
+// register behind the table.
 //==================================================================================================
 
 // The generator sets the layout; Verible would put every number of a table on its own line.

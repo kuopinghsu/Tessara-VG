@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_resolve.sv
 // Project : Tessara-VG
 // Module  : vg_resolve
@@ -11,6 +24,15 @@
 //
 // Lines are read row by row.  Of each line, words with the same mask leave as one chunk, and the
 // words that were not zero are written back as zero.
+//
+// Interface
+//   start         read the area cx0 <= x < cx1, cy0 <= y < cy1; an empty area ends at once
+//   rq_*, rs_*    lines of the coverage buffer: 16 words = 16 pixels
+//   wq_*          the same lines with zeros, byte enables only for words that were not 0
+//   o_v/o_r       chunk_t: pixels of the line with the same sample mask
+//   busy          rows, words or writes are left; the buffer is clear when it falls
+//
+// Up to 16 lines are on their way.  The coverage buffer may be stored in rows or in tiles.
 //==================================================================================================
 
 `ifdef VG_ASSERT

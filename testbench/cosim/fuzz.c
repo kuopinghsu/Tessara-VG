@@ -120,7 +120,7 @@ static void *texture(int u, int w, int h, void *old)
     int bytes = l2 > 3 ? 1 << (l2 - 3) : 1;
     int32_t st;
     free(old);
-    wr(VG_REG_TEX(u, VG_TEX_PIXBITS), b); wr(VG_REG_TEX(u, VG_TEX_PIXSHIFT), s); wr(VG_REG_TEX(u, VG_TEX_ORG_X), (uint32_t)ox);
+    wr(VG_REG_TEX(u, VG_TEX_PIXBITS), b); wr(VG_REG_TEX(u, VG_TEX_PIXSHIFT), s); wr(VG_REG_TEX(u, VG_TEX_ORG_X), (uint32_t)ox | (pick(8) ? 0 : 0xFFFFC000u));
     wr(VG_REG_TEX(u, VG_TEX_ORG_Y), (uint32_t)oy | (rnd() & 8)); wr(VG_REG_TEX(u, VG_TEX_LAYOUT), (uint32_t)ti);
     wr(VG_REG_TEX(u, VG_TEX_TILING), rnd() & 3);
     int q = pick(3), n = q == 2 ? 1 : 1;
@@ -174,7 +174,7 @@ int main(int argc, char **argv)
             free(mmem);
             lay = (lay & ~VG_LAYOUT_MASK) | (pick(3) ? 0 : VG_LAYOUT_MASK);
             wr(VG_REG_MASK_BITS, (uint32_t)m);
-            c.mask = rows((size_t)(w * (ns > 1 ? ns : m) + 7) / 8, h, &c.mask_stride, &mmem, 4, lay & VG_LAYOUT_MASK);
+            c.mask = rows((size_t)(w * (ns > 1 ? ns : m) + 7) / 8, h, &c.mask_stride, &mmem, ns == 32 ? 4 : 1, lay & VG_LAYOUT_MASK);
         }
         wr(VG_REG_SURF_LAYOUT, (uint32_t)lay);
         wr(VG_REG_MASK_EN, pick(3) == 0);
@@ -185,7 +185,8 @@ int main(int argc, char **argv)
         if (pick(2)) wf(VG_REG_FILL_COLOR_A_F, 1);
 
         int paint = pick(2) ? 0 : pick(4);
-        wr(VG_REG_GRAD_TYPE, (uint32_t)paint); wr(VG_REG_GRAD_SPREAD, (uint32_t)pick(3));
+        uint32_t odd = pick(8) ? 0 : 0x80000000u | (uint32_t)pick(16) << 2;     /* now and then bits that the core ignores */
+        wr(VG_REG_GRAD_TYPE, (uint32_t)paint | odd); wr(VG_REG_GRAD_SPREAD, (uint32_t)pick(odd ? 4 : 3) | odd);
         if (paint == VG_GRAD_LINEAR || paint == VG_GRAD_RADIAL) {
             float a = uni(-3.2f, 3.2f), k = expf(pick(6) ? uni(-1.5f, 2) : uni(2, 7)) / (float)w;   /* now and then a tiny circle */
             wf(VG_REG_GRAD_GX, cosf(a) * k); wf(VG_REG_GRAD_GY, sinf(a) * k); wf(VG_REG_GRAD_G0, uni(-0.7f, 0.7f));
@@ -200,13 +201,14 @@ int main(int argc, char **argv)
             wr(VG_REG_CRAMP_COUNT, (uint32_t)st); wr(VG_REG_RAMP_PREMULT, rnd() & 1);
             for (int j = 0; j < st; j++) {
                 o = j == 0 ? 0 : j == st - 1 ? 1 : pick(8) ? uni(o, o + 3 * (1 - o) / (float)st) : o;
-                wf(VG_REG_RAMP_STOP(j, 0), o);
+                wf(VG_REG_RAMP_STOP(j, 0), pick(40) ? o : uni(0, 1));       /* now and then out of order */
                 for (int m = 1; m < 5; m++) wf(VG_REG_RAMP_STOP(j, m), pack ? (float)pick(256) / 255.0f : uni(0, 1));
             }
         }
         if (c.rf[VG_REG_CRAMP_COUNT / 4] < 2) wr(VG_REG_CRAMP_COUNT, 2);
         int im = pick(4) == 0;
-        wr(VG_REG_IMAGE_EN, (uint32_t)im); wr(VG_REG_IMAGE_MODE, (uint32_t)pick(3));
+        wr(VG_REG_IMAGE_EN, (uint32_t)im); wr(VG_REG_IMAGE_MODE, (uint32_t)pick(odd ? 4 : 3) | odd);
+        if (odd) wr(VG_REG_SCISSOR_COUNT, odd);                 /* the largest number, 32 */
         if (im) tmem[0] = texture(0, w, h, tmem[0]);
         if (paint == VG_GRAD_PATTERN) tmem[1] = texture(1, w, h, tmem[1]);
 

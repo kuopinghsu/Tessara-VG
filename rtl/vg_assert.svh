@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_assert.svh
 // Project : Tessara-VG
 // Purpose : Macros for the checks at the end of most modules (simulation only)
@@ -16,6 +29,17 @@
 //   completeness  what goes in comes out: a balance of edges, pixels, items, lines, operations
 //   range         counters, pointers, states, colours, weights, coordinates, addresses
 //   overflow      a sum, product or cast that drops bits has nothing in them; no counter wraps
+//
+// Use: include this file at the top of a source file and put the checks at the end of its module,
+// both inside `ifdef VG_ASSERT.  The macros expect a clock clk and, but for VG_CHK_NR, a reset
+// rst_n.
+//
+// Macros
+//   VG_CHK      condition in every clock outside of reset; error
+//   VG_CHK_NR   the same for a module without reset
+//   VG_WARN     the same as VG_CHK, but only a warning
+//   VG_HOLD     valid/ready stream: a word that is not taken stays, unchanged
+//   VG_BALANCE  what came in minus what went out: never negative, and 0 when all is quiet
 //==================================================================================================
 `ifndef VG_ASSERT_SVH
 `define VG_ASSERT_SVH

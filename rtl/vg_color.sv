@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_color.sv
 // Project : Tessara-VG
 // Contains: vg_premul, vg_unpremul, vg_gamma_inv, vg_gamma_fwd, vg_luma, vg_convert, vg_color_xform
@@ -9,6 +22,19 @@
 // Premultiply, unpremultiply, sRGB, luminance, colour-space conversion and the OpenVG colour
 // transform.  All accept one colour per enabled clock (ce) and have a fixed latency, given in
 // vg_pkg; valid bits are kept by the caller.
+//
+//   vg_premul       colour x alpha                                       PRE_LAT
+//   vg_unpremul     colour / alpha, by dividers or by a table and DSPs   UNP_LAT
+//   vg_gamma_inv    sRGB -> linear light, one channel                    INV_LAT
+//   vg_gamma_fwd    linear light -> sRGB, one channel                    FWD_LAT
+//   vg_luma         luminance of a linear colour                         LUM_LAT
+//   vg_convert      between two encodings, made of the blocks above      conv_lat()
+//   vg_color_xform  unpremultiply, scale, bias, clamp, premultiply       XFORM_LAT
+//
+// A colour is a col_t: r, g, b, a as U1.CF, 1.0 = 2^CF.  No channel may be larger than 1.0, and
+// none of a premultiplied colour larger than its alpha.  en = 0 passes the colour on with the same
+// latency.
+// The data registers have no reset.
 //==================================================================================================
 
 // Colour times alpha, rounded; latency PRE_LAT.  en = 0: the colour passes unchanged.
@@ -147,6 +173,7 @@ module vg_unpremul
     localparam int AW = 10, FW = CF - 1 - AW;  // bits of the table index, of the position between
     localparam int RW = 23;  // bits of 1 / x: U2.21
     localparam logic [RW+CF-1:0] HALF = (RW + CF)'(1) << (RW - 3);  // rounds the estimate
+    // The table is filled by an initial block: FPGA tools and Yosys make a ROM of it, others may not.
     logic [RW+11:0] rec[1<<AW];  // 1 / x at the start of the interval; how much it falls inside
     function automatic longint inv(input int i);
       return ((64'd1 << (RW + 9)) + 64'((1 << AW) + i) / 2) / 64'((1 << AW) + i);

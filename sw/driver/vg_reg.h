@@ -25,7 +25,7 @@
 #define VG_REG_STATUS           0x004   /* Global Status Register            */
 #define VG_REG_IRQ_STATUS       0x008   /* Interrupt Status (write-1-clear)  */
 #define VG_REG_IRQ_ENABLE       0x00C   /* Interrupt Enable Mask             */
-#define VG_REG_SOFT_RESET       0x010   /* Soft Reset (write 1 to reset)     */
+#define VG_REG_SOFT_RESET       0x010   /* Not used: no effect               */
 #define VG_REG_VERSION          0x014   /* Hardware Version (read-only)      */
 
 /* --- Surface Configuration --- */
@@ -63,8 +63,8 @@
 /* --- Fill Rule & Paint Mode --- */
 #define VG_REG_FILL_RULE        0x080   /* 0=NON_ZERO, 1=EVEN_ODD            */
 #define VG_REG_PAINT_MODE       0x084   /* Bit 0=Fill, Bit 1=Stroke          */
-#define VG_REG_BLEND_MODE       0x088   /* VGBlendMode enum value            */
-#define VG_REG_IMAGE_MODE       0x08C   /* VGImageMode enum value            */
+#define VG_REG_BLEND_MODE       0x088   /* VG_REG_BLEND_*, see below         */
+#define VG_REG_IMAGE_MODE       0x08C   /* 0=Image, 1=Times paint, 2=Stencil */
 #define VG_REG_RENDERING_QUAL   0x090   /* VGRenderingQuality enum value     */
 
 /* --- Flat Color Paint --- */
@@ -87,7 +87,7 @@
 #define VG_REG_PATH_SIZE        0x104   /* Path command buffer size (bytes)  */
 #define VG_REG_PATH_SCALE       0x108   /* Path scale factor (float)         */
 #define VG_REG_PATH_BIAS        0x10C   /* Path bias (float)                 */
-#define VG_REG_PATH_KICK        0x110   /* Write any value to start FE       */
+#define VG_REG_PATH_KICK        0x110   /* Bit 0 = 1: START, as in CTRL      */
 
 /* --- Gradient Paint ---
  * The core evaluates a gradient from coefficients that are constant over a

@@ -21,11 +21,13 @@
 #   make rtl-freetype    – the same on the RTL; the picture must be that of the cmodel
 #   make tiger           – draw the tiger with the RI, the cmodel and the RTL and compare the pictures
 #   make rtl-configs     – random tests on other sizes of caches, FIFOs and edge store
+#   make rtl-sizes       – benchmark: the full size of the core against the small one
+#                          (CONFIG=small, for every RTL target and tiger: the small core instead of the full one)
 #   make datasheet       – build docs/datasheet.pdf with Docker
 #   make clean           – remove all build artefacts
 #   make help            – show all targets
 
-.PHONY: cts-setup cmodel-gen cmodel-compare cmodel-report cmodel-all cts rtl-test rtl-cts rtl-format rtl-check rtl-configs rtl-ddr5 rtl-ramulator rtl-tiles rtl-freetype freetype tiger datasheet clean help
+.PHONY: cts-setup cmodel-gen cmodel-compare cmodel-report cmodel-all cts rtl-test rtl-cts rtl-format rtl-check rtl-configs rtl-sizes rtl-ddr5 rtl-ramulator rtl-tiles rtl-freetype freetype tiger datasheet clean help
 
 cts-setup:
 	@sh sw/scripts/cts_setup.sh
@@ -48,6 +50,9 @@ BATCH ?= 0
 # TILED=1: the RTL has all its buffers in the tiled memory layout, 2: a random choice of them
 TILED ?= 0
 export TILED
+# CONFIG=small: the small set of options in rtl/vg_pkg.sv, for every target with rtl- and for tiger
+CONFIG ?= full
+export CONFIG
 RTLJ := -j$(shell sysctl -n hw.ncpu 2>/dev/null || nproc)
 rtl-test:
 	@$(MAKE) -s $(RTLJ) -C testbench/cosim test TEST="$(TEST)" CFG="$(CFG)" BATCH=$(BATCH)
@@ -97,6 +102,10 @@ rtl-tiles:
 rtl-configs:
 	@$(MAKE) -s -C testbench/cosim configs
 
+# Benchmark: the full size against the small one
+rtl-sizes:
+	@$(MAKE) -s $(RTLJ) -C testbench/cosim sizes
+
 # The image contains asciidoctor-pdf (docs/Dockerfile); docs/ is mounted into the container
 DOCKER ?= docker
 datasheet: docs/datasheet.pdf
@@ -136,6 +145,8 @@ help:
 	@echo "                       needs FreeType. Pictures in build/examples/freetype"
 	@echo "  make rtl-freetype    The same on the RTL; the picture must be identical"
 	@echo "  make rtl-configs     Random tests on the RTL with other cache, FIFO and edge store sizes"
+	@echo "  make rtl-sizes       Benchmark: the full size of the core against the small one"
+	@echo "                       CONFIG=small, for all RTL targets and tiger: the small core"
 	@echo "  make rtl-ddr5        Check the DDR5 model, then compare rows and tiles with DDR5 memory"
 	@echo "  make rtl-ramulator RAMULATOR=DIR"
 	@echo "                       The same with Ramulator 2 in DIR as the memory, see rtl/README.md"

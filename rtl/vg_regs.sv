@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_regs.sv
 // Project : Tessara-VG
 // Module  : vg_regs
@@ -18,6 +31,21 @@
 //
 // Most registers read back as written, from a copy in an SRAM (reg_*).  Status, interrupts,
 // version and counters are read from flip-flops.
+//
+// Address map (byte addresses; all fields: docs/datasheet.adoc and sw/driver/vg_reg.h)
+//   0x0000 control, status, interrupts      0x0280 command list
+//   0x0020 surface, scissor                 0x0300 counters, cache switch
+//   0x0060 path matrix, blending            0x0600 32 scissor rectangles
+//   0x0100 path                             0x1000 texture unit 0: image
+//   0x0120 gradient                         0x1400 texture unit 1: pattern
+//   0x01E8 image, mask layer                0x2000 258 gradient stops
+//   0x0204 edge buffer, colours, coverage
+//
+// Write pipeline, one register per clock
+//   1 format   2 shift distance   3 shift   4 round   5 saturate   6 sign   7 store
+// The copy for reading gets the reset values in the first 2048 clocks after reset (init_done).
+// irq is 1 while an enabled event is set: end of an operation, registers free, end of a list,
+// errors.
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -586,7 +614,7 @@ module vg_regs
           tcfg[u].fmt.bs <= d2[20:16];
           tcfg[u].fmt.as <= d2[28:24];
         end
-        if (t_hit[u]['h008]) tcfg[u].orgx <= d2;  // TEX_ORG_X
+        if (t_hit[u]['h008]) tcfg[u].orgx <= d2[13:0];  // TEX_ORG_X
         if (t_hit[u]['h00C]) tcfg[u].orgy <= d2[2:0];  // TEX_ORG_Y
         if (t_hit[u]['h010]) tcfg[u].tiling <= d2[1:0];  // TEX_TILING
         if (t_hit[u]['h014]) tcfg[u].quality <= d2[1:0];  // TEX_QUALITY

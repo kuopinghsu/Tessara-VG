@@ -1,5 +1,5 @@
 // Edge store, tile walker and rasteriser together.
-module unit_tiler import vg_pkg::*; #(parameter int EAW = 12, LANES = 16) (
+module unit_tiler import vg_pkg::*; #(parameter int EAW = OPT_EAW, LANES = OPT_LANES) (
   input  logic clk, rst_n, start,
   input  logic [14:0] w, h, input logic [5:0] ns, smp_n, sc_n, input logic [1:0] pat, input logic [13:0] smp_r, input logic sink, even_odd, sc_en,
   input  logic [31:0][3:0][14:0] rect,

@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_cache.sv
 // Project : Tessara-VG
 // Module  : vg_cache
@@ -26,6 +39,18 @@
 // port each: data is valid one clock after re and stays until the next re.  A word is never read
 // and written in the same clock, or the data read then is not used.  Valid bits and ages are
 // registers, because a draw forgets all lines in one clock.
+//
+// Interface
+//   vi/ri         job: per lane used or not, line address, bank, set, bit offset; ti: tag of the
+//                 job.  The user chooses bank and set, so it can spread the lanes over the banks
+//   rq_*, rs_*    one line of memory per miss, answered in the order of the requests
+//   vo/ro         one pass per clock: lvo lanes served, q their words, fin last pass, to the tag
+//   inval         forget all lines, in one clock; only while busy is 0
+//   enable        0: every access misses, for measurements
+//   n_hit, n_miss look-ups of this clock, for the performance counters
+//
+// There is no write-back and no coherence: a line is valid until the next inval, given at the start
+// of each operation.
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -441,9 +466,9 @@ module vg_cache
   `VG_CHK(a_lanes, go |-> (take & ~todo) == 0, "a lane is served that is not left")
   `VG_CHK(a_inval, inval |-> !busy, "lines are forgotten while jobs use them")
   `VG_CHK(a_enable, busy |-> $stable(enable), "the cache is switched while jobs use it")
-  `VG_CHK(a_answer, fill |-> ck_line > 0, "a line that nobody has asked for")
   `VG_CHK(a_room, p_go |-> f_r, "a job is lost")
   `VG_BALANCE(a_lines, ck_line, rq_v && rq_r, fill, !busy)
+  `VG_CHK(a_answer, fill |-> ck_line > 0, "a line that nobody has asked for")
   `VG_BALANCE(a_jobs, ck_job, vi && ri, vo && ro && fin, !busy)
 `endif
 endmodule

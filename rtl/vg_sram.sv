@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_sram.sv
 // Project : Tessara-VG
 // Module  : vg_sram
@@ -15,6 +28,13 @@
 //           data in that case, to prove it in simulation.
 //
 // There is no reset: the contents are undefined until written.
+//
+// Parameters
+//   W, D        bits per word, number of words
+//   MASK        1: write enable per bit; else wm is not used
+//   ADDR_LATE   hint for macros: the read address arrives late in the clock.  No effect here
+// The sizes of all memories follow from the parameters of vg_top; rtl/README.md lists them.
+// syn/ram/vg_sram_45.sv is a version of this module with macros for a 45 nm process.
 //==================================================================================================
 
 `ifdef VG_ASSERT

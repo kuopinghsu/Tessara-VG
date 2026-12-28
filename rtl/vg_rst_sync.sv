@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_rst_sync.sv
 // Project : Tessara-VG
 // Module  : vg_rst_sync
@@ -16,6 +29,10 @@
 // samples it.
 // For silicon replace the chain by the synchroniser cell of the library.  Timing: false path to
 // the asynchronous clear pins from arst_n; recovery and removal are checked from rst_n.
+//
+// Parameter STAGES: flip-flops of the chain, at least 2; 3 for a high clock frequency.  arst_n must
+// be free of glitches: a short low pulse resets the core.  vg_core used without vg_top needs a
+// reset like the one made here.
 //==================================================================================================
 
 `ifdef VG_ASSERT

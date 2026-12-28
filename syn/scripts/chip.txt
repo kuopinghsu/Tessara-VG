@@ -3,6 +3,10 @@
 ras2 ras1 rop3 rop2 rop1 | | grd3 | | - fe2 fe1 - ctl | shd2 | - tib tia | - tex2 tex8 tex4 - tex3 | | tex1 grd2 tex5 | grd1 shd3 | - - tex6 tex7 - shd1 rmp3 - - | - rmp1 rmp2 | - |
 later u_core_n_(hit|miss)_\d+_ 0.07
 wider shd1 160
-move 0 40 ras1 rop3 rop2 rop1 grd3 tex1 tex6
-move 0 80 ctl fe1 fe2 shd2 grd2 tex5 tex7 shd1
-move 0 120 tia tib grd1 shd3 rmp1 rmp2 rmp3
+move 0 40 ras1 rop3 rop2
+move 0 80 ctl fe1 fe2 shd2
+move 0 120 tia tib
+move 120 0 tex2 tex3 tex4 tex8
+move 120 40 rop1 grd3 tex1 tex6
+move 120 80 grd2 tex5 tex7 shd1
+move 120 120 grd1 shd3 rmp1 rmp2 rmp3

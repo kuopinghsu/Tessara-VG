@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_raster.sv
 // Project : Tessara-VG
 // Module  : vg_raster
@@ -16,6 +29,20 @@
 //
 //   j_* -> 10 stages: first pixel per sample -> add to buffer A    (swap at the end of a tile)
 //          buffer B -> running sum -> fill rule -> coverage -> o_*
+//
+// Stages of the edge side
+//   1 differences   2, 3 products   4, 5 sums per sample   6 numerator, limits   7 range check
+//   8 .. 10 quotient: first pixel per sample, address of the winding RAM
+// Scan side: one segment of a row per clock, up to 64 pixels.  Fill rules: even-odd and non-zero.
+// The scissor mask of the next row is made meanwhile, four rectangles per clock.
+//
+// Interface
+//   j_v/j_r   one edge, pixel row and sample group, or the end of a tile (j_tile)
+//   o_v/o_r   chunk_t: neighbouring pixels of a row with the same coverage and samples
+//   wnd_*     SRAMs: two buffers x 32 samples, 8 rows x 64 columns each
+//
+// After reset the winding SRAMs are cleared, which takes 512 clocks.
+// Parameters: LANES samples per clock (8, 16, 32), WW bits of a winding number.
 //==================================================================================================
 
 `ifdef VG_ASSERT

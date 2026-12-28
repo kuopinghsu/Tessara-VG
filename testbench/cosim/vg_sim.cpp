@@ -108,7 +108,7 @@ struct sim_t {
     wdone_t cur; int cur_n = 0;
     uint64_t rb[8] = { 0 }, wbeats = 0, rbeats = 0, tbeats = 0, lastr = 0;
     uint8_t *ebuf = nullptr;
-    long op = 0, bad = 0;
+    long op = 0, bad = 0, kicks = 0;
     long batch = env("VG_SIM_BATCH", 0), by_list = env("VG_SIM_LIST", 1), batches = 0;
     bool recording = false;                         // register writes go into the list
     uint64_t busy_clocks = 0;
@@ -166,7 +166,7 @@ struct sim_t {
         fprintf(stderr, "vg_sim: %ld operations on the RTL, %llu clocks\n", op, (unsigned long long)busy_clocks);
         if (ddr) ddr_print();
         if (cut) fprintf(stderr, "vg_sim: %ld resets during an operation\n", resets);
-        if (buserr) fprintf(stderr, "vg_sim: %ld operations stopped by a bus error (%ld read, %ld write), longest stop %llu clocks\n", errs, err_rd, err_wr, (unsigned long long)err_max);
+        if (buserr) fprintf(stderr, "vg_sim: %ld operations stopped by a bus error (%ld read, %ld write), longest stop %llu clocks; %ld lists started meanwhile\n", errs, err_rd, err_wr, (unsigned long long)err_max, kicks);
         if (alias) fprintf(stderr, "vg_sim: %ld writes to packed registers, %ld registers read back\n", aliases, reads);
         if (batch) fprintf(stderr, "vg_sim: %ld batches of up to %ld operations, %s\n", batches, batch, by_list ? "as command lists" : "as register writes");
         if ((check || batch) && op) fprintf(stderr, "vg_sim: %ld operations compared with the C core, %ld different\n", op, bad);
@@ -615,13 +615,13 @@ struct sim_t {
     template <class F> void levels(vg_core_t *c, F f) {
         for (int u = 0; u < 2; u++) {
             const uint32_t *q = &c->rf[VG_REG_TEX(u, 0) / 4];
-            if (!(u ? c->rf[VG_REG_GRAD_TYPE / 4] == VG_GRAD_PATTERN : c->rf[VG_REG_IMAGE_EN / 4] & 1)) continue;
+            if (!(u ? (c->rf[VG_REG_GRAD_TYPE / 4] & 3) == VG_GRAD_PATTERN : c->rf[VG_REG_IMAGE_EN / 4] & 1)) continue;
             int n = (int)q[VG_TEX_LEVELS / 4]; n = n < 1 ? 1 : n > VG_MAX_MIP ? VG_MAX_MIP : n;
             for (int l = 0; l < n; l++) {
                 const uint32_t *v = &q[VG_TEX_LV(l, 0) / 4];
                 // rows: with those above the image in its storage
                 f(u, l, pic_t { c->tex_ptr[u][l], (int32_t)v[1], (long)(int32_t)v[3] + (l ? 0 : (long)(q[VG_TEX_ORG_Y / 4] & 7)),
-                    (((size_t)(l ? 0 : q[VG_TEX_ORG_X / 4]) + v[2]) * (1u << (q[0] >> 20 & 7)) + 7) / 8, (q[VG_TEX_LAYOUT / 4] & 1) != 0 });
+                    (((size_t)(l ? 0 : q[VG_TEX_ORG_X / 4] & 0x3FFF) + v[2]) * (1u << (q[0] >> 20 & 7)) + 7) / 8, (q[VG_TEX_LAYOUT / 4] & 1) != 0 });
             }
         }
     }
@@ -892,15 +892,28 @@ struct sim_t {
             start();
             if (int s = reg_read(VG_REG_STATUS); s & (VG_STATUS_IDLE | VG_STATUS_ERROR | VG_STATUS_BUS_ERROR)) { fprintf(stderr, "vg_sim: operation %ld: status %08x right after the start\n", op, s); abort(); }
             uint64_t g = now;
-            for (bool poke = rand() % 4 == 0; !t.irq; ) { tick(); if (poke) reg_write(VG_REG_IRQ_STATUS, 0); if (now - (err_seen ? err_t : g) > (err_seen ? 20000 : 40000000)) { fprintf(stderr, "vg_sim: operation %ld (%s) hangs after a bus error\n", op, op_name[kind]); _Exit(3); } }
+            // Half of the time software starts a command list while the core gives up the operation: the list is given
+            // up as well, or read when the core is ready again, but nothing may hang.  Its entries have no effect.
+            const std::vector<uint32_t> idle_list = [] { std::vector<uint32_t> l; for (int i = 0; i < 20; i++) { l.push_back(VG_REG_SOFT_RESET); l.push_back(0); } l.resize(64); return l; }();
+            uint64_t kick = rand() % 2 ? rand() % 700 : UINT64_MAX;      // clocks behind the error
+            bool listed = false;
+            for (bool poke = rand() % 4 == 0; !t.irq; ) {
+                if (!listed && err_seen && kick != UINT64_MAX && now >= err_t + kick) {
+                    win.push_back({ (next_bus + 63) & ~63u, (uint8_t *)idle_list.data(), idle_list.size() * 4, false, "command list", 0, 0, {} });
+                    reg_write(VG_REG_LIST_ADDR, win.back().bus); reg_write(VG_REG_LIST_SIZE, 20); reg_write(VG_REG_LIST_KICK, 1);
+                    listed = true; kicks++;
+                }
+                tick(); if (poke) reg_write(VG_REG_IRQ_STATUS, 0); if (now - (err_seen ? err_t : g) > (err_seen ? 20000 : 40000000)) { fprintf(stderr, "vg_sim: operation %ld (%s) hangs after a bus error%s\n", op, op_name[kind], listed ? " and the start of a list" : ""); _Exit(3); }
+            }
+            if (listed) for (uint64_t from = now; !(reg_read(VG_REG_STATUS) & VG_STATUS_IDLE); ) if (now - from > 20000) { fprintf(stderr, "vg_sim: operation %ld: a list that was started after a bus error hangs\n", op); _Exit(3); }
             long seen = err_seen; uint64_t stop = now - err_t; err_n = 0; err_seen = 0;
             uint32_t s = reg_read(VG_REG_STATUS), q = reg_read(VG_REG_IRQ_STATUS), all = VG_IRQ_DONE | VG_IRQ_FE_DONE | VG_IRQ_BE_DONE;
             if (!rd.empty() || !wr.empty() || !aw.empty() || cur_n) { fprintf(stderr, "vg_sim: operation %ld: open transactions after the interrupt\n", op); abort(); }
             if (seen) {
                 errs++; err_max = std::max(err_max, stop);
-                if (s != (VG_STATUS_IDLE | VG_STATUS_ERROR | VG_STATUS_BUS_ERROR) || q != (all | VG_IRQ_ERROR | VG_IRQ_BUS_ERROR)) { fprintf(stderr, "vg_sim: operation %ld: status %08x irq %08x after a bus error\n", op, s, q); abort(); }
+                if (s != (VG_STATUS_IDLE | VG_STATUS_ERROR | VG_STATUS_BUS_ERROR) || q != (all | VG_IRQ_ERROR | VG_IRQ_BUS_ERROR | (listed ? VG_IRQ_LIST_DONE : 0))) { fprintf(stderr, "vg_sim: operation %ld: status %08x irq %08x after a bus error\n", op, s, q); abort(); }
                 // only requests that were already in the FIFOs may follow
-                if (after_ar > env("VG_SIM_RQD", 4) || after_aw > env("VG_SIM_WQD", 16)) { fprintf(stderr, "vg_sim: operation %ld: %ld reads and %ld writes after a bus error\n", op, after_ar, after_aw); abort(); }
+                if ((!listed && after_ar > env("VG_SIM_RQD", 4)) || after_aw > env("VG_SIM_WQD", 16)) { fprintf(stderr, "vg_sim: operation %ld: %ld reads and %ld writes after a bus error\n", op, after_ar, after_aw); abort(); }
             } else if (s & VG_STATUS_BUS_ERROR || q & VG_IRQ_BUS_ERROR) { fprintf(stderr, "vg_sim: operation %ld: bus error reported without one\n", op); abort(); }
             reg_write(VG_REG_IRQ_STATUS, 0xFFFFFFFFu);
             if (uint32_t z = reg_read(VG_REG_IRQ_STATUS)) { fprintf(stderr, "vg_sim: operation %ld: irq status %08x after clearing it\n", op, z); abort(); }

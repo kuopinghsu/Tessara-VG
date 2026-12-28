@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_ramp.sv
 // Project : Tessara-VG
 // Module  : vg_ramp
@@ -17,6 +30,16 @@
 //   ..TD    read the two intervals, partial areas, total
 //   ..TQ    total / rho
 //   ..NP    fade to the average colour for wide filters, premultiply
+//
+// Interface
+//   rw_*                raw stops from vg_regs: offset and four channels, float or 8-bit code
+//   set_go, set_busy    build the interval table; needed again after a stop has changed
+//   vi/ri               position g and filter width rho, S.GF
+//   vo/ro               premultiplied colour, in the order of the positions
+//   stp_*               SRAM: stops as written, 8 words per stop
+//   rmp_*               SRAM: one word per interval, two copies: one for each end point
+//
+// Up to N = 258 stops.  Outside of 0..1 the ramp is continued as pad, repeat or reflect (spread).
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -245,6 +268,8 @@ module vg_ramp
           uc_p <= uc;
         end
         if (uk2 == 3'd1) uo <= ofs_t'(mclamp(mg2, 32'(G1)));
+        // a stop in front of the one before it moves there, as in ramp_setup()
+        if (uk == 3'd6 && un != 0 && uo < uo_p) uo <= uo_p;
         if (uk2 inside {[3'd2 : 3'd5]})
           uc[2'(uk2-3'd2)] <= code2 ? cc2 : chan_t'(mclamp(mg2, 32'(ONE)));
       end
@@ -773,17 +798,14 @@ module vg_ramp
           us == U_DIV |-> uc[0] <= ONE && uc[1] <= ONE && uc[2] <= ONE && uc[3] <= ONE && uo <= G1,
           "a stop is out of range")
   `VG_CHK(a_div, us == U_DIV && dv_v |-> !dv_o, "length of an interval")
-  `VG_WARN(w_order, us == U_DIV |-> uo >= uo_p, "the stops are not in order")
-  logic ck_ord;  // the stops of the table are in order
-  always_ff @(posedge clk or negedge rst_n)
-    if (!rst_n) ck_ord <= 1'b1;
-    else if (set_go) ck_ord <= 1'b1;
-    else if (us == U_DIV && uo < uo_p) ck_ord <= 1'b0;
+  `VG_WARN(w_order, us == U_READ && uk == 3'd6 && un != 0 |-> uo >= uo_p,
+           "the stops are not in order")
+  `VG_CHK(a_order, us == U_DIV |-> uo >= uo_p, "an interval ends before it starts")
   for (genvar k = 0; k < 4; k++) begin : g_ck
     `VG_CHK(a_area,
-            us == U_SUM && ck_ord |-> uw[k] <= ONE && ufits(128'(acc[k]) + 128'(area[k]), CMW),
+            us == U_SUM |-> uw[k] <= ONE && ufits(128'(acc[k]) + 128'(area[k]), CMW),
             "the integral overflows")
-    `VG_CHK(a_rest, v[T1+2] && ck_ord && dA.sa |-> acc[k] >= e2a.s1[k], "rest of the integral")
+    `VG_CHK(a_rest, v[T1+2] && dA.sa |-> acc[k] >= e2a.s1[k], "rest of the integral")
     `VG_CHK(a_total, v[TD] && dV.pt |-> $signed(tot1[k]) >= 0 && $signed(tot1[k]) <= AW'(ONE),
             "colour of a point sample")
     `VG_CHK(a_quot, v[TQ+1] && !dz.pt && !dz.z[k] && !dz.one[k] |-> dz.rem[k] < (GF + 17)'(dz.rho),
@@ -803,16 +825,16 @@ module vg_ramp
       a_same,
       v[T1+1] |-> same1 == (ck_i1[0] == ck_i1[1]) && last1 == (int'(ck_i1[0]) == int'(n_stops) - 1),
       "wrong decision between one interval, two, and the last stop")
-  `VG_CHK(a_found, v[T1+1] && ck_ord |-> xa1 >= ea.o0 && xb1 >= eb.o0 && (last1 || xa1 < ea.o1),
+  `VG_CHK(a_found, v[T1+1] |-> xa1 >= ea.o0 && xb1 >= eb.o0 && (last1 || xa1 < ea.o1),
           "position outside of its interval")
   localparam logic signed [3*GF+3:0] CK_ONE = (3 * GF + 4)'(G1);
-  `VG_CHK(a_ta, v[T1+4] && ck_ord |-> tma >= 0 && (tma >>> GF) <= CK_ONE,
+  `VG_CHK(a_ta, v[T1+4] |-> tma >= 0 && (tma >>> GF) <= CK_ONE,
           "position inside of the first interval")
-  `VG_CHK(a_tb, v[T1+4] && ck_ord |-> tmb >= 0 && (tmb >>> GF) <= CK_ONE,
+  `VG_CHK(a_tb, v[T1+4] |-> tmb >= 0 && (tmb >>> GF) <= CK_ONE,
           "position inside of the last interval")
-  `VG_CHK(a_length, v[T1+2] && ck_ord && pad && same2 |-> xb2t >= xa2t, "a negative length")
-  `VG_CHK(a_length_a, v[T1+2] && ck_ord && dA.sa |-> e2a.o1 >= xa2t, "a negative length")
-  `VG_CHK(a_length_b, v[T1+2] && ck_ord && dA.sb |-> e2b.o1 >= xb2t, "a negative length")
+  `VG_CHK(a_length, v[T1+2] && pad && same2 |-> xb2t >= xa2t, "a negative length")
+  `VG_CHK(a_length_a, v[T1+2] && dA.sa |-> e2a.o1 >= xa2t, "a negative length")
+  `VG_CHK(a_length_b, v[T1+2] && dA.sb |-> e2b.o1 >= xb2t, "a negative length")
   `VG_CHK(a_rho, v[TD] |-> dV.pt || dV.rho != 0, "division by 0")
   `VG_HOLD(a_out, vo, ro, q)
   `VG_CHK(a_range, vo |-> col_ok(q), "colour larger than 1.0")

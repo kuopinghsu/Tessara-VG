@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_lib.sv
 // Project : Tessara-VG
 // Contains: vg_fifo, vg_cut, vg_copy, vg_dly, vg_vpipe, vg_mul, vg_div_bank, vg_sqrt_bank, vg_mod
@@ -8,6 +21,19 @@
 // The memories in this file are read in the same clock (FIFO) or are one word shorter than
 // their delay (delay line).  They are built from registers and stay inside the core; memories
 // for SRAM macros are in vg_sram.
+//
+//   vg_fifo       first-word-fall-through FIFO                     control has a reset, words don't
+//   vg_cut        register stage for a valid/ready stream, cuts the paths in both directions
+//   vg_copy       register word that changes rarely, with a load flip-flop of its own      no reset
+//   vg_dly        delay by N enabled clocks
+//   vg_vpipe      valid bits of an N-stage pipeline
+//   vg_mul        signed multiplier, two clocks                                            no reset
+//   vg_div_bank   unsigned divider: U iterative units in turn, results in order
+//   vg_sqrt_bank  integer square root: U iterative units in turn, results in order
+//   vg_mod        signed remainder, pipelined                                              no reset
+//
+// Streams use vi/ri at the input and vo/ro at the output: a word passes in a clock in which both
+// are high.  Pipelines without a ready of their own have a clock enable ce, common to all stages.
 //==================================================================================================
 
 // First-word-fall-through FIFO: q is valid as soon as vo is 1.  D is a power of two.
@@ -287,7 +313,7 @@ endmodule
 
 // Unsigned division num / den by U iterative units used in turn, results in order.
 // The quotient has QW bits; ovf is set (q all ones) when it does not fit.  den != 0.
-// Throughput: one division per ceil((ITER+2)/U) clocks, ITER = ceil(QW/BPS).
+// Throughput: one division per (ITER+2)/U clocks on average, at most one per clock; ITER = ceil(QW/BPS).
 // C divisions sharing one denominator are done together; T is a tag that travels along.
 module vg_div_bank #(
   parameter int NW  = 32,  // bits of the numerator
@@ -655,7 +681,10 @@ module vg_mod #(
 
 `ifdef VG_ASSERT
   // ---- checks: see vg_assert.svh ----------------------------------------------------------------
-  `VG_CHK_NR(a_rest, !s[NS].byp && s[NS].m != 0 |-> s[NS].rem < {1'b0, s[NS].m},
+  logic [NS:0] ck_v;  // stages with real data: there is no reset
+  initial ck_v = '0;
+  always_ff @(posedge clk) if (ce) ck_v <= {ck_v[NS-1:0], 1'b1};
+  `VG_CHK_NR(a_rest, ck_v[NS] && !s[NS].byp && s[NS].m != 0 |-> s[NS].rem < {1'b0, s[NS].m},
              "the remainder is not smaller than the divisor")
 `endif
 endmodule

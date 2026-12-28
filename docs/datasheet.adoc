@@ -169,24 +169,27 @@ back part.
 The parameters belong to `vg_top` and `vg_core`. Illegal values stop elaboration with a message.
 The pictures don't depend on any of them.
 
+There are two sets of values: the full size, the default, and a small one with `+define+VG_SMALL`. Single options can be changed on
+top of either. Both have the same registers and draw the same pictures, so software doesn't have to know the size. <<sizes>> compares them.
+
 .Parameters
-[cols="2m,1,5",options="header"]
+[cols="2m,1,1,5",options="header"]
 |===
-|Parameter |Default |Meaning
-|TC_SIZE |16384 |Texture cache, bytes; a power of 2. The cache has 4 banks with at least 2 sets each.
-|TC_WAYS |4 |Texture cache, ways: 1, 2, 4, 8, 16
-|TC_LINE |64 |Texture cache, bytes per line: 16, 32, 64, 128
-|MC_SIZE |1024 |Mask cache, bytes; a power of 2
-|MC_WAYS |2 |Mask cache, ways: 1, 2, 4, 8, 16
-|MC_LINE |64 |Mask cache, bytes per line: 16, 32, 64, 128
-|TC_RD |2048 / TC_LINE |Texture lines in flight, 4 to 128, a power of 2
-|DST_RD |16 |Destination lines in flight, 2 to 128, a power of 2
-|RQD |4 |Read request FIFO, entries, a power of 2
-|WQD |16 |Write address and data FIFOs, lines of 64 bytes, 2 to 128, a power of 2
-|EAW |12 |2^EAW^ edges on the chip; larger shapes go through the edge buffer in memory
-|LANES |16 |Samples per clock and edge in the rasteriser: 8, 16, 32
-|TILERS |2 |Tilers, each with its own SRAMs for edges. 2: front end and back end overlap. 1: they don't; saves 73 KB of SRAM
-|RST_STAGES |2 |Flip-flops of the reset synchroniser, at least 2 (`vg_top` only)
+|Parameter |Full |Small |Meaning
+|TC_SIZE |16384 |4096 |Texture cache, bytes; a power of 2. The cache has 4 banks with at least 2 sets each.
+|TC_WAYS |4 |2 |Texture cache, ways: 1, 2, 4, 8, 16
+|TC_LINE |64 |32 |Texture cache, bytes per line: 16, 32, 64, 128
+|MC_SIZE |1024 |256 |Mask cache, bytes; a power of 2
+|MC_WAYS |2 |1 |Mask cache, ways: 1, 2, 4, 8, 16
+|MC_LINE |64 |32 |Mask cache, bytes per line: 16, 32, 64, 128
+|TC_RD |2048 / TC_LINE |16 |Texture lines in flight, 4 to 128, a power of 2
+|DST_RD |16 |8 |Destination lines in flight, 2 to 128, a power of 2
+|RQD |4 |2 |Read request FIFO, entries, a power of 2
+|WQD |16 |8 |Write address and data FIFOs, lines of 64 bytes, 2 to 128, a power of 2
+|EAW |12 |10 |2^EAW^ edges on the chip, EAW is 6 to 14; larger shapes go through the edge buffer in memory
+|LANES |16 |8 |Samples per clock and edge in the rasteriser: 8, 16, 32
+|TILERS |2 |1 |Tilers, each with its own SRAMs for edges. 2: front end and back end overlap. 1: they don't; saves one edge store, 73 KB with `EAW` = 12
+|RST_STAGES |2 |2 |Flip-flops of the reset synchroniser, at least 2 (`vg_top` only)
 |===
 
 The macro `VG_` + name sets the default of each parameter, for example `+define+VG_LANES=8`. A parameter that is set at the
@@ -194,16 +197,17 @@ instance comes first. The following options exist only as macros. They trade log
 the pictures either. Numbers of units and engines are 1 or more.
 
 .Options, macros only
-[cols="2m,1,5",options="header"]
+[cols="2m,1,1,5",options="header"]
 |===
-|Macro |Default |Meaning
-|VG_COLOR_DSP |0 |Colours are divided by alpha with 0: dividers made of logic, 1: a table and multipliers, 10 DSP slices and one block RAM each
-|VG_PERSP_UNITS |12 |Units of the divider for images in perspective
-|VG_SCALE_UNITS |4 |Units of the dividers for the scale of mip levels
-|VG_FILTER_UNITS |4 |Units of the divider behind the elliptical filter (EWA)
-|VG_EWA_ENGINES |2 |Engines that set up this filter
-|VG_EDGE_UNITS |8 |Units of the divider for the slope of edges, one divider per tiler
-|VG_ROOT_UNITS |10 |Units of the square roots for radial gradients
+|Macro |Full |Small |Meaning
+|VG_COLOR_DSP |0 |0 |Colours are divided by alpha with 0: dividers made of logic, 1: a table and multipliers, 10 DSP slices and one block RAM each
+|VG_AHEAD |128 |32 |Pixels that can wait for memory in the texture unit, the mask unit and the blend unit: 8 to 128, a power of 2
+|VG_PERSP_UNITS |12 |4 |Units of the divider for images in perspective
+|VG_SCALE_UNITS |4 |1 |Units of the dividers for the scale of mip levels
+|VG_FILTER_UNITS |4 |1 |Units of the divider behind the elliptical filter (EWA)
+|VG_EWA_ENGINES |2 |1 |Engines that set up this filter
+|VG_EDGE_UNITS |8 |2 |Units of the divider for the slope of edges, one divider per tiler
+|VG_ROOT_UNITS |10 |4 |Units of the square roots for radial gradients; the divider behind them gets as many as it needs to keep up
 |===
 
 == Signals
@@ -642,7 +646,8 @@ rectangles are small and far from each other, one operation for each can be fast
 x and y are the coordinates of the pixel centre on the surface. For a radial gradient, p and the focus
 are measured from the centre of the circle, in units of its radius. `CRAMP_OFFSET` and `CRAMP_COLOR`
 write to the same table as `RAMP_STOP`; write all stops in use after a reset. The table is prepared
-again at the start of the next gradient after a change.
+again at the start of the next gradient after a change. Stops should be in ascending order: a stop in front of the one
+before it counts as if it were at the same place.
 
 === Image and pattern
 
@@ -655,7 +660,7 @@ Texture unit u = 0 is the drawn image, u = 1 the pattern paint. The base address
 |0x1E8 |IMAGE_EN |RW |0 |Bit 0 = 1: draw with the image of texture unit 0
 |+ 0x000 |TEX_PIXBITS |RW |0 |Texel format, see <<pixbits>>
 |+ 0x004 |TEX_PIXSHIFT |RW |0 |Texel format, see <<pixshift>>
-|+ 0x008 |TEX_ORG_X |RW |0 |Offset of the image in its rows, in texels
+|+ 0x008 |TEX_ORG_X |RW |0 |Offset of the image in its rows, in texels, 0 to 16383
 |+ 0x00C |TEX_ORG_Y |RW |0 |Bits 2:0: rows above the image in its storage, for level 0
 |+ 0x010 |TEX_TILING |RW |0 |Outside of the image: 0 fill colour, 1 pad, 2 repeat, 3 reflect
 |+ 0x014 |TEX_QUALITY |RW |0 |0 nearest texel, 1 bilinear, 2 elliptical filter on mip levels
@@ -675,8 +680,8 @@ Texture unit u = 0 is the drawn image, u = 1 the pattern paint. The base address
 [cols="7m,10m,4,6m,24",options="header"]
 |===
 |Address |Name |Access |Reset |Description
-|0x1F0 |MASK_ADDR |RW |0 |Address of row 0
-|0x1F4 |MASK_STRIDE |RW |0 |Bytes from one row to the next, signed
+|0x1F0 |MASK_ADDR |RW |0 |Address of row 0; a multiple of 4 if `SURF_SAMPLES` is 32
+|0x1F4 |MASK_STRIDE |RW |0 |Bytes from one row to the next, signed; a multiple of 4 if `SURF_SAMPLES` is 32
 |0x1F8 |MASK_EN |RW |0 |Bit 0 = 1: mask on
 |0x1FC |MASK_BITS |RW |8 |Bits per pixel: 1, 4 or 8. Surfaces with several samples per pixel always have 1 bit per sample.
 |===
@@ -904,7 +909,7 @@ to stay within 2^-10^ pixels of the curve. Only very large curves need more than
 |Buffer |Size in bytes |Alignment |Used
 |Surface |SURF_STRIDE x height |pixel, 1 byte at least |read and written
 |Path |PATH_SIZE |4 |read
-|Mask |MASK_STRIDE x height |1 |read
+|Mask |MASK_STRIDE x height |1; with 32 samples per pixel 4, and `MASK_STRIDE` is a multiple of 4 |read
 |Images |per mip level |texel, 1 byte at least |read
 |Edge buffer |4 MiB (262144 x 16) |64 |written and read by shapes with more than 2^EAW^ edges
 |Coverage buffer |4 x width x height |4 |written and read when the coverage buffer is used
@@ -989,6 +994,8 @@ writing them.
 * The surface contains part of the drawing. With overlapping operations, one of them was drawing, the ones behind
 it haven't changed anything.
 * `LIST_POS` tells how many entries of a list were taken. The rest of the list is dropped.
+* A list that software starts while the core is still stopping is given up as well: none of its entries is taken, and
+`IRQ_STATUS` bit 3 comes together with the others.
 * Without a list, a register write that was waiting is accepted now. Software that starts operations without looking at the state
 of the core should therefore look for BUS_ERROR in `IRQ_STATUS` at the end, and draw all of them again.
 * If an operation used the coverage buffer, set the buffer to 0 before you use it again. The core has forgotten which part of it is in use.
@@ -1025,7 +1032,7 @@ everything the core reads, command lists included, and invalidate it for the sur
 |ID |Client |Bytes per burst |Bursts in flight
 |0 |Path |64 |4
 |1 |Edge buffer |64 |16
-|2 |Coverage buffer, resolve |64 |4
+|2 |Coverage buffer, resolve |64 |`DST_RD`, at most 16
 |3 |Mask |`MC_LINE`: 64 |256 / `MC_LINE`: 4
 |4 |Texture |`TC_LINE`: 64 |`TC_RD`: 32
 |5 |Destination: surface, or coverage buffer |64 |`DST_RD`: 16
@@ -1050,27 +1057,27 @@ the order of the requests, as AXI4 demands.
 * A line that is on its way to memory isn't read again before its write response has arrived.
 * All AXI outputs come from FIFOs. No input reaches an output in the same clock.
 
-The FIFOs are made of flip-flops. With the default parameters they hold about 49 Kbit in `vg_axi`; `TC_RD`, `DST_RD` and
+The FIFOs are made of flip-flops. With the default parameters they hold about 55 Kbit in `vg_axi`; `TC_RD`, `DST_RD` and
 `WQD` change this.
 
 [#srams]
 == SRAMs
 
-.SRAMs with default parameters: 288 KB
-[cols="1m,3,1,2,1,3",options="header"]
+.SRAMs: 288 KB in the full size, 147 KB in the small one
+[cols="2m,6,2,4,2,2,4,2,6",options="header"]
 |===
-|Ports |Contents |Count |Words x bits |Kbit |Remarks
-|tct_* |Texture cache tags |4 |16 x 104 |6.5 |write enable per way
-|tcd_* |Texture cache lines |4 |64 x 512 |128.0 |
-|mct_* |Mask cache tags |1 |8 x 52 |0.4 |write enable per way
-|mcd_* |Mask cache lines |1 |16 x 512 |8.0 |
-|edg_* |Edges |2 |4096 x 125 |1000.0 |2^EAW^ words; one per tiler (`TILERS`)
-|lnk_* |Links of the edge lists |2 |4096 x 21 |168.0 |2^EAW^ words; one per tiler
-|wnd_* |Winding numbers |64 |512 x 16 |512.0 |one per sample, two buffers
-|stp_* |Gradient stops as written |1 |2064 x 33 |66.5 |
-|rmp_* |Gradient intervals |2 |258 x 667 |336.1 |two copies for two reads per clock
-|dst_* |Destination lines |2 |16 x 512 |16.0 |write enable per bit
-|reg_* |Copy of the registers |1 |2048 x 32 |64.0 |for reading back
+|Ports |Contents |Full: count |Words x bits |Kbit |Small: count |Words x bits |Kbit |Remarks
+|tct_* |Texture cache tags |4 |16 x 104 |6.5 |4 |16 x 54 |3.4 |write enable per way
+|tcd_* |Texture cache lines |4 |64 x 512 |128.0 |4 |32 x 256 |32.0 |
+|mct_* |Mask cache tags |1 |8 x 52 |0.4 |1 |8 x 27 |0.2 |write enable per way
+|mcd_* |Mask cache lines |1 |16 x 512 |8.0 |1 |8 x 256 |2.0 |
+|edg_* |Edges |2 |4096 x 125 |1000.0 |1 |1024 x 125 |125.0 |2^EAW^ words; one per tiler (`TILERS`)
+|lnk_* |Links of the edge lists |2 |4096 x 21 |168.0 |1 |1024 x 19 |19.0 |2^EAW^ words; one per tiler
+|wnd_* |Winding numbers |64 |512 x 16 |512.0 |64 |512 x 16 |512.0 |one per sample, two buffers
+|stp_* |Gradient stops as written |1 |2064 x 33 |66.5 |1 |2064 x 33 |66.5 |
+|rmp_* |Gradient intervals |2 |258 x 667 |336.1 |2 |258 x 667 |336.1 |two copies for two reads per clock
+|dst_* |Destination lines |2 |16 x 512 |16.0 |2 |16 x 512 |16.0 |write enable per bit
+|reg_* |Copy of the registers |1 |2048 x 32 |64.0 |1 |2048 x 32 |64.0 |for reading back
 |===
 
 Requirements for a macro:
@@ -1339,7 +1346,9 @@ configurations without it, but not in 4,476 of the 114,304 answers with it.
 |`make rtl-tiles` |The measurements of <<tile-shapes>>; every operation is compared with the C model
 |`make freetype` |The FreeType adapter, its cache and the renderer module: their rules without the core, then a page of text and glyph bitmaps on the C model. FreeType must be installed
 |`make rtl-freetype` |The same pictures on the RTL, one operation at a time and as command lists; every operation is compared with the C model
-|`make rtl-configs` |Random operations with six other sets of parameters, one at a time and overlapping, in rows and in tiles
+|`make rtl-check CONFIG=small` |The same on the small size of the core; `CONFIG=small` works for every target with `rtl-` and for `make tiger`
+|`make rtl-configs` |Random operations with nine other sets of parameters and options, one at a time and overlapping, in rows and in tiles
+|`make rtl-sizes` |The measurements of <<sizes>>; every operation is compared with the C model
 |`make rtl-test TEST=A10101` |One Khronos conformance test on the C model and on the RTL
 |`make rtl-cts` |All conformance tests in all 48 configurations
 |`make rtl-cts BATCH=16` |The same with overlapping operations, up to 16 in a command list

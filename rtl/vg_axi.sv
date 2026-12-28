@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_axi.sv
 // Project : Tessara-VG
 // Module  : vg_axi
@@ -20,6 +33,21 @@
 // An error response (SLVERR, DECERR) gives a pulse on err.  While halt is 1 no new transaction
 // starts; what is already in the FIFOs is finished, as AXI demands, until quiet is 1.
 // Data of different IDs may be interleaved.
+//
+// Interface
+//   rq_*, rs_*    NR read clients: address / 16; the line comes back in the lower bits of rs_d.
+//                 Lines of one client come in the order of its requests
+//   wq_*          NW write clients: address / 64, line of 64 bytes, byte enables
+//   w_done        pulse: a line of this client is in memory, in the order of its requests
+//   r_idle, w_idle, busy   nothing of a client, or something of any client, is on its way
+//   halt, err, quiet       see error response above
+//   m_*           AXI4: 128 bits of data, 32 bits of address, 4 bits of ID = number of the client;
+//                 INCR bursts of 1 to 8 beats (read) and 1 to 4 (write).  m_rready and m_bready are
+//                 always 1
+//
+// Read bursts are aligned to their length, so none crosses a 4 KB boundary.
+// Parameters: NR, NW clients; RQD, WQD depth of the FIFOs; per client RD lines in flight, RB bytes
+// per line.  Clients and their numbers: see vg_core.
 //==================================================================================================
 
 `ifdef VG_ASSERT

@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_area.sv
 // Project : Tessara-VG
 // Module  : vg_area
@@ -14,6 +27,15 @@
 // of the configuration: the area is there 9 clocks after start, before the first edge needs it.
 //
 //   g -> 1 eight rectangles -> 2 empty ones out -> 3 two boxes -> 4 one box, all groups -> 5 area
+//
+// Interface
+//   start, t      find the area for tiler t; only while busy is 0
+//   w .. rect     surface size and scissor, from the registers; constant while busy is 1
+//   busy          1: the area will not be there in the next clock
+//   ar[t]         result: x0 <= x < x1, y0 <= y < y1; some = 0: nothing can be drawn
+//
+// Up to 32 rectangles in four groups of eight.  Empty rectangles, and those from sc_n on, don't
+// count.  Every tiler keeps its area until its next operation.  Only the control has a reset.
 //==================================================================================================
 
 `ifdef VG_ASSERT

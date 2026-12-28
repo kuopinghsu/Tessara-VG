@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_fe.sv
 // Project : Tessara-VG
 // Contains: vg_path_fetch, vg_fe
@@ -17,6 +30,21 @@
 //
 // Stages are connected by valid/ready; a line costs one clock (one more if it is relative), a curve
 // one clock per segment (1 to 256, depending on how much it bends) and a few more.
+//
+// Path data: a command word, then its arguments, 32 bits each (floats, for arcs also angles).
+//   0x00 close   0x02 move   0x04 line   0x06 horizontal line   0x08 vertical line   0x0A quadratic
+//   0x0C cubic   0x0E smooth quadratic   0x10 smooth cubic   0x1A arc   0x1C end of the shape
+//   bit 0 = 1: relative coordinates
+// Every shape is closed automatically.  An illegal or incomplete command ends the path in front of
+// it and sets bad: what was read until then is drawn, and vg_path_fetch requests nothing more.
+//
+// Interface of vg_fe
+//   start         take the configuration (from vg_ctx); clear = 1: two edges around the surface
+//                 instead of a path
+//   rq_*, rs_*    path data, lines of 64 bytes
+//   e_v/e_r       edges as S.VF vertices, any direction; e_end: shape complete, e_last: draw
+//                 complete
+//   busy          a path is being read or drawn
 //==================================================================================================
 
 // Streams 32-bit words from memory, starting at a word-aligned byte address.  Up to three words of
@@ -49,6 +77,7 @@ module vg_path_fetch
   input  logic [    1:0]       w_t,     // .. taken in this clock
   output logic [    2:0][31:0] w_d,
   output logic [   29:0]       w_left,  // words not delivered yet, these included
+  input  logic                 stop,    // no more words are needed: request nothing more
   output logic                 busy     // lines still to request or on their way
 );
   localparam int CW = $clog2(LINES) + 1;
@@ -86,7 +115,7 @@ module vg_path_fetch
     assign w_d[k] = ld[{i, 5'd0}+:32];
   end
 
-  // after the last word (or an early stop) the remaining lines are thrown away
+  // after the last word, or a stop, the lines still on their way are thrown away
   assign lr   = w_left == 0 || (w_t != 0 && (5'(w_t) == in_line || w_left == 30'(w_t)));
   assign busy = nl != 0 || credit != CW'(LINES);
   // words from the start of the first line, + 15
@@ -109,9 +138,11 @@ module vg_path_fetch
         la <= la + 1'b1;
         nl <= nl - 1'b1;
       end
+      // a request that waits stays until it is taken
+      if (stop && (!rq_v || rq_r)) nl <= '0;
       credit <= credit - CW'(rq_v && rq_r) + CW'(lv && lr);
       ix     <= ix + 4'(w_t);
-      w_left <= w_left - 30'(w_t);
+      w_left <= stop ? '0 : w_left - 30'(w_t);
     end
 
   wire unused = &{1'b0, fc, addr[1:0]};
@@ -192,6 +223,7 @@ module vg_fe
   logic [ 2:0][31:0] fd;  // words
   logic [29:0]       fl;  // words left
   logic              fstop;  // illegal command in this clock
+  logic run, ended;  // a path is being read; END token sent, the reader stops
 
   vg_path_fetch u_fetch (
     .clk,
@@ -209,6 +241,7 @@ module vg_fe
     .w_t   (ft),
     .w_d   (fd),
     .w_left(fl),
+    .stop  (ended),
     .busy  (fbusy)
   );
 
@@ -234,7 +267,6 @@ module vg_fe
     logic       fin;  // it completes the command
   } tok_t;
 
-  logic run, ended;  // a path is being read; END token sent
   op_e  op_q;  // current command
   logic rel_q;  // .. is relative
   logic [3:0] left, ix;  // arguments left; index of the next one
@@ -281,8 +313,7 @@ module vg_fe
     end
   end
 
-  // a bad path stops the reader: remaining words are dropped once the END token is out
-  assign ft = ended ? fn : b_ce && a_v ? a_n : 2'd0;
+  assign ft = b_ce && a_v ? a_n : 2'd0;
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
@@ -1225,6 +1256,8 @@ module vg_fe
   // ---- checks: see vg_assert.svh ----------------------------------------------------------------
   `VG_CHK(a_start, start |-> !busy, "a path starts before the end of the last one")
   `VG_CHK(a_stable, busy |-> $stable({mtx, scale, bias, w, h}), "a register changes")
+  `VG_CHK(a_stop, $past(ended && !start && (!rq_v || rq_r)) |-> !rq_v,
+          "the reader goes on after the end of the path")
   // commands
   `VG_CHK(a_token, a_v |-> a_n <= fn, "a token has more words than there are")
   `VG_CHK(a_args, a_v && !a_t.cmd |-> 4'(a_t.nv) <= left && a_t.nv != 0, "too many arguments")

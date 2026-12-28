@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_pixel.sv
 // Project : Tessara-VG
 // Contains: vg_dispatch, vg_mask, vg_shade, vg_split
@@ -12,6 +25,21 @@
 //   vg_split     piece -> operations on memory lines
 //
 // Constant-colour spans skip the pixel stages: 64 pixels enter vg_split per clock.
+//
+// Streams (types in vg_pkg)
+//   chunk_t   up to 64 pixels of a row with the same coverage, from vg_raster or vg_resolve
+//   pix_t     one pixel with its coverage, on its way through mask and shading
+//   piece_t   up to 64 neighbouring items of a row with one colour
+//   op_t      the part of a piece inside one memory line, for vg_rop
+// An item is a pixel or, on a multisampled surface, a sample.
+//
+//   chunk -> vg_dispatch -+- constant colour: pieces ------------------+-> vg_split -> operations
+//                         +- pixels -> vg_mask -> vg_shade -> pieces --+
+//
+// Pixels stay in order everywhere.  vg_mask and vg_tex contain a vg_cache each; OPT_AHEAD pixels
+// can wait there for memory.  vg_shade sends a pixel only to the units that the draw needs, joins
+// their results and passes them through a pipeline of fixed length.  During set-up vg_core uses its
+// converter for the fill colours and the solid paint.
 //==================================================================================================
 
 // Chunks from the rasteriser wait in a FIFO; each is cut into pieces or pixels.
@@ -264,7 +292,7 @@ module vg_mask
     .SW   (CSW),
     .WAYS (CWAYS),
     .LINE (CLINE),
-    .DEPTH(128),
+    .DEPTH(OPT_AHEAD),
     .T    ($bits(pix_t))
   ) u_c (
     .clk,
@@ -342,8 +370,11 @@ module vg_mask
       c3 <= qd;
       k3 <= cfg.ns == 1 ? z2 || qd == 0 : m2.smp == 0;
       new3 <= m2.sh != last;
-      if (mv[2]) last <= m2.sh;
     end
+  // Any value would do after a reset, but an unknown one would stay in the shape numbers for good.
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n) last <= '0;
+    else if (m_ce && mv[2]) last <= m2.sh;
 
   // A shape may lose all its pixels here, so the shapes are numbered again.  Each number then
   // stands for at least one operation in the blend unit.  That holds less than 256, so shapes that
@@ -383,6 +414,10 @@ module vg_mask
                                       cfg.mask_tl, cfg.ns}), "a register changes")
   `VG_CHK(a_pixel, o_v |-> o.cov != 0 && o.cov <= WONE && (cfg.ns == 1 || o.smp != 0),
           "a pixel without coverage")
+  // the cache returns one word, which must hold all samples of the pixel
+  `VG_CHK(a_align, i_v && cfg.mask_en && cfg.ns == 32 |->
+          cfg.mask_addr[1:0] == 0 && cfg.mask_stride[1:0] == 0,
+          "a mask with 32 samples is not aligned to 4 bytes")
   // (cov * v + max / 2) / max, rounded down
   wire [31:0] ck_max = cfg.mask_l2 == 0 ? 32'd1 : cfg.mask_l2 == 2 ? 32'd15 : 32'd255;
   wire [63:0] ck_lo = 64'(qd) * 64'(ck_max);
@@ -657,14 +692,14 @@ module vg_shade
   logic pf_r, pf_v, if_r, if_v, mf_v, j_go;
   col_t pf_q, if_q;
   pix_t       mf_q;
-  logic [7:0] pc;
+  logic [$clog2(OPT_AHEAD):0] pc;
   logic [3:0] ic;
-  logic [8:0] mc;
+  logic [$clog2(OPT_AHEAD)+1:0] mc;
 
   // paint colours
   vg_fifo #(
     .W($bits(col_t)),
-    .D(128)
+    .D(OPT_AHEAD)
   ) u_pf (
     .clk,
     .rst_n,
@@ -701,7 +736,7 @@ module vg_shade
   // the pixels themselves
   vg_fifo #(
     .W($bits(pix_t)),
-    .D(256)
+    .D(2 * OPT_AHEAD)
   ) u_mf (
     .clk,
     .rst_n,

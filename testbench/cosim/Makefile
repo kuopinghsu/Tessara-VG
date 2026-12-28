@@ -31,6 +31,9 @@
 #                     (only the memory sees the other shapes); up to an hour
 #   make tiles_ramulator RAMULATOR=folder   the same with Ramulator, and with DDR4 and LPDDR5 as well
 #   make configs      random register settings on several sizes of caches and FIFOs (configs.sh)
+#   make sizes        benchmark: the full size against the small one, a table and build/rtl/sizes.csv (sizes.py)
+#   CONFIG=small      the small set of options in rtl/vg_pkg.sv instead of the full size, for any target; programs
+#                     and results have folders of their own (build/rtl/cosim_small, build/tiger_small)
 #   VG_PARAMS="-GTC_LINE=32 -GTC_WAYS=2"   other parameters of vg_top, for any target
 #   TRACE=1           build with waveform support (see vg_sim.cpp)
 #   CHECKS=0          build without the checks in the RTL; the simulation is faster
@@ -38,7 +41,12 @@
 #                     every operation (VG_SIM_STATS); make tiger PROF=1: profile of the tiger
 ROOT   := $(abspath ../..)
 BUILD  ?= $(ROOT)/build
-OUT    := $(BUILD)/rtl/cosim$(if $(TRACE),_trace)$(if $(PROF),_prof)
+CONFIG ?= full
+ifeq ($(filter full small,$(CONFIG)),)
+$(error CONFIG=$(CONFIG): full or small)
+endif
+SMALL  := $(filter small,$(CONFIG))
+OUT    := $(BUILD)/rtl/cosim$(SMALL:%=_%)$(if $(TRACE),_trace)$(if $(PROF),_prof)
 CM     := $(ROOT)/sw/cmodel
 RTL    := $(ROOT)/rtl/vg_rom_pkg.sv $(ROOT)/rtl/vg_pkg.sv $(filter-out %_pkg.sv,$(wildcard $(ROOT)/rtl/vg_*.sv))
 RTLINC := $(ROOT)/rtl/vg_assert.svh
@@ -50,10 +58,15 @@ LIBS   := -lm -lc++ -lpthread
 # the checks in the RTL (rtl/vg_assert.svh): on, or off with CHECKS=0
 CHECKS ?= 1
 CHKFL  := $(if $(filter 0,$(CHECKS)),--noassert,--assert -DVG_ASSERT -I$(ROOT)/rtl)
-VFLAGS := -DVG_SRAM_CHECK -O3 --x-assign fast --x-initial fast $(CHKFL) -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-DECLFILENAME $(if $(TRACE),--trace) $(if $(PROF),--public-flat-rw) $(VG_PARAMS)
+VFLAGS := -DVG_SRAM_CHECK -O3 --x-assign fast --x-initial fast $(CHKFL) -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-DECLFILENAME $(if $(TRACE),--trace) $(if $(PROF),--public-flat-rw) $(if $(SMALL),-DVG_SMALL) $(VG_PARAMS)
 
 TILED  ?= $(or $(VG_SIM_TILED),0)
 export VG_SIM_TILED := $(TILED)
+ifdef SMALL
+# its FIFOs: requests that may still follow a bus error
+export VG_SIM_RQD ?= 2
+export VG_SIM_WQD ?= 8
+endif
 
 all: $(LIB) $(WRAP)
 
@@ -67,7 +80,7 @@ $(OUT)/Vvg_top__ALL.a: $(RTL) $(RTLINC) $(OUT)/params
 
 VROOT := $(shell verilator -V 2>/dev/null | awk '$$1=="VERILATOR_ROOT" && $$2=="=" && $$3 {print $$3; exit}')
 $(OUT)/vg_sim.o: vg_sim.cpp ddr5.h $(OUT)/Vvg_top__ALL.a $(CM)/vg_core.h
-	$(CXX) -O2 -std=gnu++17 $(if $(TRACE),-DVG_TRACE) $(if $(PROF),-DVG_PROF) -I$(OUT) -I$(VROOT)/include -I$(VROOT)/include/vltstd -I$(CM) -I$(ROOT)/sw/driver -c $< -o $@
+	$(CXX) -O2 -std=gnu++17 $(if $(TRACE),-DVG_TRACE) $(if $(PROF),-DVG_PROF) $(if $(SMALL),-DVG_TILERS1) -I$(OUT) -I$(VROOT)/include -I$(VROOT)/include/vltstd -I$(CM) -I$(ROOT)/sw/driver -c $< -o $@
 $(OUT)/ref_core.o: ref_core.c $(wildcard $(CM)/*.h) $(CM)/vg_core.c
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -100,7 +113,7 @@ freetype: $(OUT)/freetype
 	@echo "RTL and C model draw the same picture: $(FT)/rtl.ppm"
 
 # ---- tiger: one program on the reference implementation, the C model and the RTL ----------------------
-TIGER  := $(BUILD)/tiger$(if $(PROF),_prof)
+TIGER  := $(BUILD)/tiger$(SMALL:%=_%)$(if $(PROF),_prof)
 SIZE   ?= 512
 RI_LIB := $(BUILD)/ri/libOpenVG.a
 TIGOBJ := $(TIGER)/main.o $(TIGER)/tiger.o
@@ -204,6 +217,12 @@ overlap tiled: $(OUT)/fuzz $(OUT)/scenes $(OUT)/cmdlist
 configs:
 	@./configs.sh $(BUILD) $(N) $(SEED)
 
-.PHONY: all test cts examples freetype tiger scenes fuzz shapes overlap tiled perf ddr5 ddr5_test ramulator ramulator_test ramulator_fuzz tiles tiles_ramulator configs clean FORCE
+# the programs of both sizes, then the benchmark
+sizes:
+	@$(MAKE) CONFIG=full $(BUILD)/rtl/cosim/perf $(BUILD)/tiger/tiger_rtl
+	@$(MAKE) CONFIG=small $(BUILD)/rtl/cosim_small/perf $(BUILD)/tiger_small/tiger_rtl
+	@python3 sizes.py $(BUILD)
+
+.PHONY: all test cts examples freetype tiger scenes fuzz shapes overlap tiled perf ddr5 ddr5_test ramulator ramulator_test ramulator_fuzz tiles tiles_ramulator configs sizes clean FORCE
 clean:
-	rm -rf $(BUILD)/rtl/ramulator $(BUILD)/rtl/cosim $(BUILD)/rtl/cosim_trace $(BUILD)/rtl/cosim_prof $(BUILD)/configs $(BUILD)/tiger $(BUILD)/tiger_prof
+	rm -rf $(BUILD)/rtl/ramulator $(BUILD)/rtl/cosim $(BUILD)/rtl/cosim_* $(BUILD)/configs $(BUILD)/tiger $(BUILD)/tiger_*

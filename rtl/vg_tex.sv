@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_tex.sv
 // Project : Tessara-VG
 // Module  : vg_tex
@@ -13,6 +26,20 @@
 // walks its footprint 4 texels per clock and leaves out empty jobs.
 // Both textures share the unit; requests and results stay in order.  Stages that the current draw
 // does not need (dividers, EWA engines) are bypassed for the whole draw.
+//
+// Filters: nearest, bilinear, elliptical (EWA).  Outside of the image: fill colour, pad, repeat,
+// reflect.
+//
+// Interface
+//   go            start of an operation: new registers, forget the cached lines
+//   en            units in use: 0 image, 1 pattern; cfg, lvl, m: format, mip levels, matrix
+//   pixels        position and unit; colours leave in the same order, premultiplied
+//   rq_*, rs_*    texture lines of CLINE bytes
+//   ct_*, cd_*    SRAMs of the cache: tags, lines
+//
+// Parameters: PU, SU, AU units of the dividers (perspective, mip levels, output), EU engines for
+// the filter set-up (vg_ewa_setup), CSW, CWAYS, CLINE size of the cache.  They change the speed,
+// never the colours.
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -1133,7 +1160,7 @@ module vg_tex
     .SW   (CSW),
     .WAYS (CWAYS),
     .LINE (CLINE),
-    .DEPTH(128),
+    .DEPTH(OPT_AHEAD),
     .T    ($bits(tag_t))
   ) u_c (
     .clk,

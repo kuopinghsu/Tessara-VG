@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_ewa.sv
 // Project : Tessara-VG
 // Module  : vg_ewa_setup
@@ -18,6 +31,16 @@
 //   S_L0 .. S_C0              axes on that level
 //   S_C1 .. S_C3W             axes longer than 100 texels are shortened
 //   S_A1 .. S_A6              quadratic form A U^2 + B U V + C V^2, size of the bounding box
+//
+// Interface
+//   vi/ri   request: matrix elements and, if projective, the position; byp = 1: nothing to compute,
+//           the request only keeps its place in the order
+//   vo/ro   filter shape e (ewa_t): coefficients in S.30, half size, mip level; ok = 0: degenerate
+//   lvl     table of the mip levels, constant until vo
+//
+// One request at a time.  The time depends on the matrix (affine or projective), on the number of
+// mip levels it goes through, and on the length of the axes.  States and data are described at the
+// declarations; number formats in vg_rom_pkg.
 //==================================================================================================
 
 `ifdef VG_ASSERT
@@ -413,8 +436,9 @@ module vg_ewa_setup
   `VG_CHK(a_level, st != S_IDLE && lv != 0 |-> lv < levels, "a mip level that does not exist")
   `VG_CHK(a_w, vi && ri && !byp && proj |-> w != 0, "denominator is 0")
   for (genvar i = 0; i < 4; i++) begin : g_ck
-    `VG_CHK(a_num, st == S_P2 |-> fits(128'($signed(m_q[i])) - (128'($signed(pr[i])) >>> UF), 64),
-            "a derivative overflows")
+    // the C core computes modulo 2^64 as well, so the picture is the same
+    `VG_WARN(w_num, st == S_P2 |-> fits(128'($signed(m_q[i])) - (128'($signed(pr[i])) >>> UF), 64),
+             "a derivative overflows: the position is far outside of the image")
     `VG_CHK(a_axis,
             dv_v && (i < 2 ? st inside {S_L0W, S_C2W} : st inside {S_L1W, S_C3W}) |->
             !dovf[i] && fits(

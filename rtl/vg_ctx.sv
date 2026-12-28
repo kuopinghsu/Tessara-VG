@@ -1,4 +1,17 @@
 //==================================================================================================
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Kuoping Hsu
+//
+// Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software distributed under the License
+// is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+// or implied.  See the License for the specific language governing permissions and limitations
+// under the License.
+//==================================================================================================
 // File    : vg_ctx.sv
 // Project : Tessara-VG
 // Module  : vg_ctx
@@ -12,6 +25,13 @@
 //
 // A copy changes two clocks after its ld and settles for four more before its user starts (LAT in
 // vg_ctl), so the paths from here may take four clocks, like those from the registers.
+//
+//   f       vg_fe: path, its matrix, scale and bias, surface size (fe_cfg_t)
+//   t[n]    tiler n: the integer state of the draw (draw_t)
+//   b       back part: everything (state_t)
+//
+// The copies are made of vg_copy, so every word has a load flip-flop close to it.  They have no
+// reset: nobody uses a copy before its first load.
 //==================================================================================================
 
 module vg_ctx
