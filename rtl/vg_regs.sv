@@ -455,6 +455,9 @@ module vg_regs
         p_edge <= p_edge + end_n;
         st_err <= end_err || (st_err && !first);
         st_bus <= end_bus || (st_bus && !first);
+      end else if (running && first) begin  // also for a list without an operation
+        st_err <= 1'b0;
+        st_bus <= 1'b0;
       end
       irq_st <= irq_st | irq_new;
       if (ramp_done) ramp_dirty <= 1'b0;
@@ -544,13 +547,17 @@ module vg_regs
   // ---- converted registers ----------------------------------------------------------------------
   // Stage 2 -> register: fixed-point values, texture units.  Address 0x1000 + unit * 0x400.
   localparam logic [31:0] XR = 32'd16384;
-  // TEX_LEVELS in its range, made one stage earlier; valid with d2
-  logic [ 3:0] lv2;
-  wire  [31:0] d1 = d[WS-1];
-  always_ff @(posedge clk)
+  // TEX_LEVELS, and the width or height of a mip level, in their ranges; made one stage earlier,
+  // valid with d2
+  logic [   3:0] lv2;
+  logic [XW-1:0] sz2;
+  wire  [  31:0] d1 = d[WS-1];
+  always_ff @(posedge clk) begin
     // verilog_format: off
     lv2 <= $signed(d1) < 1 ? 4'd1 : d1 > 32'(MAX_MIP) ? 4'(MAX_MIP) : d1[3:0];
+    sz2 <= d1 > 32'(MAX_DIM) ? XW'(MAX_DIM) : d1[XW-1:0];
     // verilog_format: on
+  end
 
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) begin
@@ -600,11 +607,11 @@ module vg_regs
       if (hit['h1D0]) g_fy <= (RF + 2)'(x2);  // GRAD_FY
       for (int u = 0; u < 2; u++) begin
         if (t_hit[u]['h000]) begin  // TEX_PIXBITS
-          tcfg[u].fmt.rb    <= d2[3:0];
-          tcfg[u].fmt.gb    <= d2[7:4];
-          tcfg[u].fmt.bb    <= d2[11:8];
-          tcfg[u].fmt.ab    <= d2[15:12];
-          tcfg[u].fmt.lb    <= d2[19:16];
+          tcfg[u].fmt.rb    <= n_decode(d2[3:0]);
+          tcfg[u].fmt.gb    <= n_decode(d2[7:4]);
+          tcfg[u].fmt.bb    <= n_decode(d2[11:8]);
+          tcfg[u].fmt.ab    <= n_decode(d2[15:12]);
+          tcfg[u].fmt.lb    <= n_decode(d2[19:16]);
           tcfg[u].fmt.l2bpp <= l2_decode(d2[22:20]);
           tcfg[u].fmt.cs    <= d2[26:24];
         end
@@ -632,8 +639,8 @@ module vg_regs
         for (int l = 0; l < MAX_MIP; l++) begin
           if (t_hit[u]['h100+16*l]) tlvl[u][l].addr <= d2;
           if (t_hit[u]['h104+16*l]) tlvl[u][l].stride <= d2;
-          if (t_hit[u]['h108+16*l]) tlvl[u][l].w <= d2[XW-1:0];
-          if (t_hit[u]['h10C+16*l]) tlvl[u][l].h <= d2[XW-1:0];
+          if (t_hit[u]['h108+16*l]) tlvl[u][l].w <= sz2;
+          if (t_hit[u]['h10C+16*l]) tlvl[u][l].h <= sz2;
         end
       end
     end
@@ -843,7 +850,9 @@ module vg_regs
           "the registers stay locked")
   // command list
   `VG_CHK(a_list_go, list_go |-> list_run && !list_busy, "a list starts while another one is read")
-  `VG_CHK(a_list_n, list_run && !list_go |-> list_pos <= list_n, "an entry too many")
+  logic [31:0] ck_list_n;  // size of the list that runs; software may already write the next one
+  always_ff @(posedge clk) if (list_go) ck_list_n <= list_n;
+  `VG_CHK(a_list_n, list_run && !list_go |-> list_pos <= ck_list_n, "an entry too many")
   // float -> fixed point: the value has the width of its register
   logic [5:0] ck_n5, ck_n6, ck_n7;
   logic ck_c6, ck_c7;
@@ -859,6 +868,10 @@ module vg_regs
   // decoded values
   `VG_CHK(a_size, cfg.w <= XW'(MAX_DIM) && cfg.h <= XW'(MAX_DIM), "size of the surface")
   `VG_CHK(a_bpp, l2_decode(cfg.sfmt.l2bpp) == cfg.sfmt.l2bpp, "bits per pixel of the surface")
+  `VG_CHK(
+      a_bits,
+      cfg.sfmt.rb <= 4'd8 && cfg.sfmt.gb <= 4'd8 && cfg.sfmt.bb <= 4'd8 && cfg.sfmt.ab <= 4'd8 && cfg.sfmt.lb <= 4'd8,
+      "bits of a channel of the surface")
   `VG_CHK(a_count,
           init_done |-> cfg.sc_n <= 6'd32 && cfg.ramp_n >= 9'd2 && int'(cfg.ramp_n) <= MAX_STOPS,
           "number of rectangles or stops")
@@ -871,6 +884,10 @@ module vg_regs
   end
   for (genvar u = 0; u < 2; u++) begin : g_ck_t
     `VG_CHK(a_levels, tcfg[u].levels >= 4'd1 && int'(tcfg[u].levels) <= MAX_MIP, "mip levels")
+    for (genvar l = 0; l < MAX_MIP; l++) begin : g_ck_l
+      `VG_CHK(a_texels, tlvl[u][l].w <= XW'(MAX_DIM) && tlvl[u][l].h <= XW'(MAX_DIM),
+              "size of a mip level")
+    end
   end
   // interrupts: no event is lost
   `VG_CHK(a_irq_done, end_v |=> irq_st[0] && irq_st[2], "end of an operation is lost")

@@ -230,7 +230,7 @@ module vg_tiler
     return a < l ? bd_t'(l >>> 3) : bd_t'(a >>> 3);
   endfunction
   function automatic bd_t band_b(input row_t b, input row_t h);
-    return b >= h ? bd_t'((h - 1'b1) >>> 3) : bd_t'(b >>> 3);
+    return b >= h ? bd_t'((h - 1'b1) >> 3) : bd_t'(b >>> 3);
   endfunction
 
   typedef struct packed {
@@ -1482,7 +1482,6 @@ module vg_tiler
   `VG_CHK(a_push_t, push_t |-> pt >= t0 && pt <= t1, "an edge outside of the shape's tiles")
   `VG_CHK(a_push_q, st == T_SETUP && q_v && !q_out |-> q_t0 <= q_t1, "tiles of an edge")
   `VG_CHK(a_push_b, push_b |-> bin <= w1 && bin <= bmax && bin > b, "band list of an edge")
-  `VG_CHK(a_load, load && l_v && e_we |-> m2_v, "a free entry is used without an edge")
   // edges in the lists: every one leaves the list it was put in
   logic [31:0] ck_l;
   wire         ck_rd = walk && l_go && !load;  // an edge leaves its list

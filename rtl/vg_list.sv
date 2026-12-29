@@ -131,7 +131,7 @@ module vg_list
   // ---- checks: see vg_assert.svh ----------------------------------------------------------------
   `VG_CHK(a_start, start |-> !busy, "a list starts while another one is read")
   `VG_CHK(a_credit, credit <= CW'(LINES), "more free lines than there are")
-  `VG_CHK(a_left, c_v && c_r |-> left != 0, "an entry too many")
+  `VG_CHK(a_left, nl == 0 && credit == CW'(LINES) |-> left == 0, "entries without a line")
   `VG_CHK(a_line, rs_v |-> credit != CW'(LINES), "a line that nobody has asked for")
   `VG_HOLD(a_rq, rq_v, rq_r, rq_a)
   // a register write waits until it is taken; only a bus error withdraws it

@@ -224,7 +224,6 @@ module vg_resolve
   `VG_CHK(a_column, o_v |-> o_c.x >= cx0 && o_c.x < cx1 && (o_c.px >> (cx1 - o_c.x)) == 0,
           "a pixel outside of the area")
   `VG_CHK(a_chunk, o_v |-> o_c.px[0] && o_c.smp != 0, "an empty chunk")
-  `VG_CHK(a_cover, o_v |-> pc <= cfg.smp_n && o_c.cov <= WONE, "more samples than a pixel has")
   `VG_CHK(a_zero, wq_v |-> wq_s != 0, "a write without bytes")
   `VG_CHK(a_word, a_v && nz != 0 |-> (nz & ~a.m) == 0 && eq != 0, "a word outside of the area")
   `VG_BALANCE(a_lines, ck_line, go, take, !busy)

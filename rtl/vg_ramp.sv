@@ -802,8 +802,7 @@ module vg_ramp
            "the stops are not in order")
   `VG_CHK(a_order, us == U_DIV |-> uo >= uo_p, "an interval ends before it starts")
   for (genvar k = 0; k < 4; k++) begin : g_ck
-    `VG_CHK(a_area,
-            us == U_SUM |-> uw[k] <= ONE && ufits(128'(acc[k]) + 128'(area[k]), CMW),
+    `VG_CHK(a_area, us == U_SUM |-> uw[k] <= ONE && ufits(128'(acc[k]) + 128'(area[k]), CMW),
             "the integral overflows")
     `VG_CHK(a_rest, v[T1+2] && dA.sa |-> acc[k] >= e2a.s1[k], "rest of the integral")
     `VG_CHK(a_total, v[TD] && dV.pt |-> $signed(tot1[k]) >= 0 && $signed(tot1[k]) <= AW'(ONE),

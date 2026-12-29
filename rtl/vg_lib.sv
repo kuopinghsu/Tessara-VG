@@ -98,7 +98,7 @@ module vg_fifo #(
   `VG_CHK(a_level, cnt <= (AW + 1)'(D), "more words than places")
   `VG_CHK(a_valid, vo == (cnt != 0), "output valid and level disagree")
   `VG_CHK(a_pointer, AW'(wp - rp) == AW'(cnt - (AW + 1)'(vo)), "pointers and level disagree")
-  `VG_HOLD(a_out, vo && !clr, ro, q)
+  `VG_HOLD(a_out, vo, ro || clr, q)
   // every word comes out once, in order
   logic [W-1:0] ck_m[D];
   logic [AW-1:0] ck_w, ck_r;

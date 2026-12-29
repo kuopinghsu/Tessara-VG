@@ -6,7 +6,9 @@
  * Fills in vg_core_t directly and so reaches settings that the OpenVG layer rarely or
  * never uses together: every pixel format, 1/4/32 samples, all blend modes, masks of all
  * depths, scissor lists, colour transforms, all image modes, coverage buffer, clears,
- * negative strides, extreme matrices, buffers in rows and in tiles.  vg_sim.cpp does the comparison.
+ * negative strides, extreme matrices, buffers in rows and in tiles.  Also values out of range that must
+ * mean the same to both: codes of the pixel formats, empty mip levels, sizes over the limit, levels that
+ * are larger than the image.  vg_sim.cpp does the comparison.
  */
 #include "vg_core.h"
 #include <math.h>
@@ -17,6 +19,7 @@
 static uint64_t S = 88172645463325252ull;
 static uint32_t rnd(void) { S ^= S << 13; S ^= S >> 7; S ^= S << 17; return (uint32_t)(S >> 11); }
 static int pick(int n) { return (int)(rnd() % (uint32_t)n); }
+static int imin(int a, int b) { return a < b ? a : b; }
 static float uni(float a, float b) { return a + (b - a) * (float)(rnd() & 0xFFFFFF) / 16777216.0f; }
 static vg_core_t c;
 static void wr(uint32_t a, uint32_t v) { c.rf[a / 4] = v; }
@@ -28,8 +31,10 @@ static int format(uint32_t *bits, uint32_t *shift, int surface)
     static const uint8_t f[][10] = {                /* r g b a l, shifts, log2 bpp */
         { 8, 8, 8, 8, 0, 24, 16, 8, 0, 5 }, { 8, 8, 8, 8, 0, 0, 8, 16, 24, 5 }, { 8, 8, 8, 0, 0, 24, 16, 8, 0, 5 }, { 8, 8, 8, 8, 0, 16, 8, 0, 24, 5 },
         { 5, 6, 5, 0, 0, 11, 5, 0, 0, 4 }, { 5, 5, 5, 1, 0, 11, 6, 1, 0, 4 }, { 4, 4, 4, 4, 0, 12, 8, 4, 0, 4 }, { 1, 5, 5, 5, 0, 15, 10, 5, 0, 4 },
-        { 0, 0, 0, 0, 8, 0, 0, 0, 0, 3 }, { 0, 0, 0, 8, 0, 0, 0, 0, 0, 3 }, { 0, 0, 0, 4, 0, 0, 0, 0, 0, 2 }, { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 } };
+        { 0, 0, 0, 0, 8, 0, 0, 0, 0, 3 }, { 0, 0, 0, 8, 0, 0, 0, 0, 0, 3 }, { 0, 0, 0, 4, 0, 0, 0, 0, 0, 2 }, { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 },
+        { 10, 10, 10, 2, 0, 22, 12, 2, 0, 5 }, { 11, 11, 9, 0, 0, 0, 11, 22, 0, 5 }, { 0, 0, 0, 0, 12, 0, 0, 0, 0, 4 }, { 0, 0, 0, 15, 0, 0, 0, 0, 1, 4 } };    /* more than 8 bits count as 8 */
     int k = surface ? (pick(3) ? pick(4) : pick(13)) : pick(13);
+    if (pick(20) == 0) k = 13 + pick(4);
     const uint8_t *p = f[k];
     uint32_t fl = (pick(2) ? VG_PIX_SRGB : 0) | (pick(2) ? VG_PIX_PRE : 0) | (p[4] ? VG_PIX_LUM : 0);
     if (p[3] == 0 || !(p[0] | p[4])) fl &= ~VG_PIX_PRE;
@@ -128,10 +133,22 @@ static void *texture(int u, int w, int h, void *old)
     wr(VG_REG_TEX(u, VG_TEX_QUALITY), (uint32_t)q);
     for (int i = 0; i < 4; i++) wf(VG_REG_TEX(u, VG_TEX_FILL(i)), uni(-0.1f, 1.1f));
     float reach = matrix(u, w, h, tw, th);
+    /* Now and then levels that no software should make: 1 level 0 has no texels, 2 one of the others, 3 wider than it may be,
+     * 4 higher, 5 larger than level 0.  Such levels don't reduce the image, so only with a few texels per pixel. */
+    int odd = pick(20) || reach > 6 || c.rf[VG_REG_TEX(u, VG_TEX_PROJ) / 4] ? 0 : 1 + pick(5), mw = tw, mh = th;
+    if (odd == 3) { mw = VG_MAX_DIM; th = 1 + pick(3); mh = th; }
+    if (odd == 4) { mh = VG_MAX_DIM; tw = 1 + pick(9); mw = tw; }
+    if (odd == 5) { mw = 3 * tw; mh = 3 * th; }
     /* mip-map levels share one noisy buffer: only the addressing matters here */
-    c.tex_ptr[u][0] = rows((((size_t)tw + ox) * (1u << l2) + 7) / 8, th + oy, &st, &mem, bytes, ti);
+    c.tex_ptr[u][0] = rows((((size_t)mw + ox) * (1u << l2) + 7) / 8, mh + oy, &st, &mem, bytes, ti);
     for (int x = tw, y = th; ; n++) {
-        wr(VG_REG_TEX(u, VG_TEX_LV(n - 1, 1)), (uint32_t)st); wr(VG_REG_TEX(u, VG_TEX_LV(n - 1, 2)), (uint32_t)x); wr(VG_REG_TEX(u, VG_TEX_LV(n - 1, 3)), (uint32_t)y);
+        int lw = x, lh = y;
+        if (odd == 1 && n > 1) { lw = 1 + pick(imin(3, mw)); lh = 1 + pick(imin(3, mh)); }
+        if ((odd == 1 && n == 1) || (odd == 2 && n > 1 && pick(2))) { lw *= pick(2); lh = lw ? 0 : lh * pick(2); }
+        if (odd == 3) lw = VG_MAX_DIM + pick(3) * 0x4001;
+        if (odd == 4) lh = VG_MAX_DIM + pick(3) * 0x7FFF;
+        if (odd == 5 && n > 1) { lw = 1 + pick(mw); lh = 1 + pick(mh); }
+        wr(VG_REG_TEX(u, VG_TEX_LV(n - 1, 1)), (uint32_t)st); wr(VG_REG_TEX(u, VG_TEX_LV(n - 1, 2)), (uint32_t)lw); wr(VG_REG_TEX(u, VG_TEX_LV(n - 1, 3)), (uint32_t)lh);
         c.tex_ptr[u][n - 1] = c.tex_ptr[u][0];
         if (q != 2 || (x == 1 && y == 1) || n == VG_MAX_MIP || (pick(4) == 0 && reach < 8 << (n - 1))) break;   /* not too few levels: the filter would read thousands of texels per pixel */
         x = (x + 1) / 2; y = (y + 1) / 2;

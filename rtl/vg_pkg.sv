@@ -469,14 +469,19 @@ package vg_pkg;
     return v == 3'd1 || v > 3'd5 ? 3'd0 : v;
   endfunction
 
+  // Bits of a channel: 0 to 8.  More count as 8.
+  function automatic logic [3:0] n_decode(input logic [3:0] v);
+    return v[3] ? 4'd8 : v;
+  endfunction
+
   // Pixel format registers (*_PIXBITS, *_PIXSHIFT) -> fields.
   function automatic fmt_t fmt_decode(input logic [31:0] b, input logic [31:0] s);
     fmt_t f;
-    f.rb    = b[3:0];
-    f.gb    = b[7:4];
-    f.bb    = b[11:8];
-    f.ab    = b[15:12];
-    f.lb    = b[19:16];
+    f.rb    = n_decode(b[3:0]);
+    f.gb    = n_decode(b[7:4]);
+    f.bb    = n_decode(b[11:8]);
+    f.ab    = n_decode(b[15:12]);
+    f.lb    = n_decode(b[19:16]);
     f.l2bpp = l2_decode(b[22:20]);
     f.cs    = b[26:24];
     f.rs    = s[4:0];

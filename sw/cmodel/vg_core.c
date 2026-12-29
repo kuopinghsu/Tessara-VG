@@ -202,8 +202,8 @@ static void convert(vgc_col_t *c, uint32_t out)
 
 static void fmt_decode(vgc_fmt_t *f, uint32_t bits, uint32_t shift)
 {
-    f->rb = bits & 15; f->gb = bits >> 4 & 15; f->bb = bits >> 8 & 15;
-    f->ab = bits >> 12 & 15; f->lb = bits >> 16 & 15; f->l2bpp = bits >> 20 & 7;
+    f->rb = imin(bits & 15, 8); f->gb = imin(bits >> 4 & 15, 8); f->bb = imin(bits >> 8 & 15, 8);       /* more count as 8 */
+    f->ab = imin(bits >> 12 & 15, 8); f->lb = imin(bits >> 16 & 15, 8); f->l2bpp = bits >> 20 & 7;
     if (f->l2bpp == 1 || f->l2bpp > 5) f->l2bpp = 0;        /* no such pixel size */
     f->f = bits & (SRGB | PRE | LUM);
     f->rs = shift & 31; f->gs = shift >> 8 & 31; f->bs = shift >> 16 & 31; f->as = shift >> 24 & 31;
@@ -289,6 +289,7 @@ static int modp(int a, int m) { int r = a % m; return r < 0 ? r + m : r; }
 static void texel(const vgc_tex_t *t, int u, int v, int level, vgc_col_t *c)
 {
     const vgc_level_t *l = &t->lv[level];
+    if (!l->w || !l->h) { *c = t->fill; return; }       /* an empty level shows the fill colour everywhere */
     switch (t->tiling) {
     case 0:                                             /* fill */
         if (u < 0 || v < 0 || u >= l->w || v >= l->h) { *c = t->fill; return; }
@@ -331,8 +332,8 @@ static void ewa_setup(vgc_tex_t *t, int64_t u, int64_t v, int64_t w)
     while (mn > (int64_t)9 << 2 * EF && lv < t->levels - 1) { lv++; mn >>= 2; }
     t->ewa_level = lv;
     if (lv) {
-        d[0] = d[0] * t->lv[lv].w / t->lv[0].w; d[1] = d[1] * t->lv[lv].w / t->lv[0].w;
-        d[2] = d[2] * t->lv[lv].h / t->lv[0].h; d[3] = d[3] * t->lv[lv].h / t->lv[0].h;
+        const vgc_level_t *l = &t->lv[lv], *l0 = &t->lv[0];                 /* a level larger than level 0 can overflow */
+        for (int i = 0; i < 4; i++) d[i] = sat(d[i] * (i < 2 ? l->w : l->h) / imax(i < 2 ? l0->w : l0->h, 1), EF + 15);
     }
     const int64_t lim = 100 << EF;                      /* bounds the filter footprint */
     for (int i = 0; i < 4; i += 2) {
@@ -402,7 +403,8 @@ static void tex_sample(vgc_tex_t *t, int x, int y, vgc_col_t *out)
     int lv = t->ewa_level;
     int64_t U0 = u * ((int64_t)1 << (32 - VG_UF)) >> 8, V0 = v * ((int64_t)1 << (32 - VG_UF)) >> 8;       /* S.24 */
     if (lv) {                                                               /* the products have up to 68 bits */
-        U0 = (int64_t)((s128)U0 * t->lv[lv].w / t->lv[0].w); V0 = (int64_t)((s128)V0 * t->lv[lv].h / t->lv[0].h);
+        U0 = sat((s128)U0 * t->lv[lv].w / imax(t->lv[0].w, 1), VG_UF + 37);
+        V0 = sat((s128)V0 * t->lv[lv].h / imax(t->lv[0].h, 1), VG_UF + 37);
     }
     int64_t us = (int64_t)t->ewa_usize << (24 - EF), vs = (int64_t)t->ewa_vsize << (24 - EF), hf = 1 << 23;
     int u1 = (int)((U0 - us + hf) >> 24), u2 = (int)((U0 + us + hf) >> 24);
@@ -1077,6 +1079,9 @@ static void samples(vg_core_t *c, const int32_t *x, const int32_t *y, const int3
 /* Float register -> S.frac, saturated to n bits. */
 static int64_t reg_f(const vg_core_t *c, uint32_t o, int frac, int n) { return sat(f2x(c->rf[o / 4], frac), n); }
 
+/* Values out of range: sizes and counts are limited to the largest one, modes use their lowest bits. */
+static int limit(uint32_t v, int max) { return v > (uint32_t)max ? max : (int)v; }
+
 static void tex_setup(vg_core_t *c, int u)
 {
     vgc_tex_t *t = &c->tex[u];
@@ -1092,7 +1097,7 @@ static void tex_setup(vg_core_t *c, int u)
     for (int l = 0; l < t->levels; l++) {
         const uint32_t *q = &r[VG_TEX_LV(l, 0) / 4];
         t->lv[l].base = c->tex_ptr[u][l]; t->lv[l].stride = (int32_t)q[1];
-        t->lv[l].w = (int32_t)q[2]; t->lv[l].h = (int32_t)q[3];
+        t->lv[l].w = limit(q[2], VG_MAX_DIM); t->lv[l].h = limit(q[3], VG_MAX_DIM);
     }
     t->fill.r = clamp1(f2x(r[VG_TEX_FILL(0) / 4], VG_CF)); t->fill.g = clamp1(f2x(r[VG_TEX_FILL(1) / 4], VG_CF));
     t->fill.b = clamp1(f2x(r[VG_TEX_FILL(2) / 4], VG_CF)); t->fill.a = clamp1(f2x(r[VG_TEX_FILL(3) / 4], VG_CF));
@@ -1143,9 +1148,6 @@ static void area_setup(vg_core_t *c)
     c->ax0 = (int)x0; c->ax1 = x1 < c->w ? (int)x1 : c->w;
     c->ay0 = (int)y0; c->ay1 = y1 < c->h ? (int)y1 : c->h;
 }
-
-/* Values out of range: sizes and counts are limited to the largest one, modes use their lowest bits. */
-static int limit(uint32_t v, int max) { return v > (uint32_t)max ? max : (int)v; }
 
 static void setup(vg_core_t *c)
 {

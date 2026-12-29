@@ -191,7 +191,8 @@ module vg_dispatch
   `VG_CHK(a_piece, $past(p_v && !p_r) && ready |-> p_v && $stable(p), "a piece is lost")
   `VG_HOLD(a_pixel, x_v, x_r, x)
   `VG_CHK(a_stable, f_v && ready |=> $stable({fast, sink, cfg.ns}), "the state of the draw changes")
-  `VG_CHK(a_chunk, c_v |-> c.px != 0 && c.smp != 0 && c.cov <= WONE, "an empty chunk")
+  `VG_CHK(a_chunk, c_v |-> c.px != 0 && c.smp != 0, "an empty chunk")
+  `VG_CHK(a_cov, v |-> f.cov <= WONE, "coverage larger than 1.0")
   `VG_CHK(a_left, part |-> f_v && left != 0 && (left & ~f.px) == 0, "pixels left of a chunk")
   `VG_CHK(a_items, p_v |-> p.m != 0, "an empty piece")
   `VG_CHK(a_inside, x_v |-> x.x < cfg.w && x.y < cfg.h, "a pixel outside of the surface")
@@ -415,9 +416,10 @@ module vg_mask
   `VG_CHK(a_pixel, o_v |-> o.cov != 0 && o.cov <= WONE && (cfg.ns == 1 || o.smp != 0),
           "a pixel without coverage")
   // the cache returns one word, which must hold all samples of the pixel
-  `VG_CHK(a_align, i_v && cfg.mask_en && cfg.ns == 32 |->
-          cfg.mask_addr[1:0] == 0 && cfg.mask_stride[1:0] == 0,
-          "a mask with 32 samples is not aligned to 4 bytes")
+  `VG_CHK(
+      a_align,
+      i_v && cfg.mask_en && cfg.ns == 32 |-> cfg.mask_addr[1:0] == 0 && cfg.mask_stride[1:0] == 0,
+      "a mask with 32 samples is not aligned to 4 bytes")
   // (cov * v + max / 2) / max, rounded down
   wire [31:0] ck_max = cfg.mask_l2 == 0 ? 32'd1 : cfg.mask_l2 == 2 ? 32'd15 : 32'd255;
   wire [63:0] ck_lo = 64'(qd) * 64'(ck_max);
@@ -691,9 +693,9 @@ module vg_shade
 
   logic pf_r, pf_v, if_r, if_v, mf_v, j_go;
   col_t pf_q, if_q;
-  pix_t       mf_q;
-  logic [$clog2(OPT_AHEAD):0] pc;
-  logic [3:0] ic;
+  pix_t                         mf_q;
+  logic [  $clog2(OPT_AHEAD):0] pc;
+  logic [                  3:0] ic;
   logic [$clog2(OPT_AHEAD)+1:0] mc;
 
   // paint colours
@@ -981,7 +983,10 @@ module vg_shade
   `VG_HOLD(a_in, i_v, i_r, i)
   `VG_HOLD(a_out, o_v, o_r, ({o, o_s, o_a}))
   `VG_CHK(a_half, half |-> two, "second request of a pixel that has one only")
-  `VG_CHK(a_send, send |-> mf_r && (!use_g || gr_r) && (!any_t || tx_r), "a unit misses a pixel")
+  `VG_CHK(a_send, send |-> mf_r && (!use_g || gr_r) && (!any_t || tx_r),
+          "the fork doesn't wait for a unit")
+  // with two requests the colour of the pattern may be faster than the second one
+  `VG_CHK(a_pair, (!pf_v || mf_v || half) && (!if_v || mf_v), "a colour without its pixel")
   `VG_CHK(a_unit, t_v |-> (t_u ? use_t : cfg.image_en), "a colour that nobody has asked for")
   `VG_CHK(a_paint, pf_v |-> use_g || use_t, "a paint colour without a paint")
   `VG_CHK(a_image, if_v |-> cfg.image_en, "an image colour without an image")
@@ -1127,6 +1132,13 @@ module vg_split
   `VG_HOLD(a_out, o_v, o_r, o)
   `VG_CHK(a_stable, busy |-> $stable({l2, tl, cfg.blend}), "the state of the draw changes")
   `VG_CHK(a_piece, p_v |-> p.m != 0 && p.cov <= WONE, "an empty piece")
+  // a rule for software: otherwise items are written next to the buffer
+  wire [31:0] ck_at = sink ? cfg.cov_addr : cfg.surf_addr;
+  wire [31:0] ck_by = sink ? 32'(cfg.cov_stride) : cfg.surf_stride;
+  `VG_CHK(a_tiled, p_v && tl |-> ck_at[10:0] == 0 && ck_by[7:0] == 0,
+          "a tiled buffer: address not a multiple of 2048, or stride not of 256")
+  `VG_CHK(a_linear, p_v && !tl |-> ((ck_at | ck_by) & (((32'd1 << l2) - 32'd1) >> 3)) == 0,
+          "address or stride of the buffer is not a multiple of the pixel size")
   `VG_CHK(a_op, o_v |-> o.m != 0, "an operation without items")
   `VG_CHK(a_window, v2 |-> w2 != 0, "a piece without windows")
   `VG_BALANCE(a_items, ck_item, p_v && p_r ? $countones(p.m) : 0, o_v && o_r ? $countones(o.m) : 0,

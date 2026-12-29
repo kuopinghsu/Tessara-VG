@@ -248,7 +248,7 @@ All signals are synchronous to the rising edge of `clk`, except `rst_n`.
 |s_rresp |out |2 |Always `00` (OKAY)
 |===
 
-There is no `AWPROT` and no `ARPROT`. `s_awready` and `s_wready` depend on `s_awvalid`, `s_wvalid`,
+There is no `AWPROT` and no `ARPROT`. `s_awready` and `s_wready` depend on `s_awvalid`, `s_wvalid`, `s_bready`,
 address and data in the same clock: address and data are accepted together, when both are present. A master that
 waits for `s_awready` before it drives `s_wvalid` never gets it; put a register slice in between.
 
@@ -424,6 +424,9 @@ set_multicycle_path 4 -setup -from $config_registers
 set_multicycle_path 3 -hold  -from $config_registers
 ----
 
+One of these registers, cache_en, can change in any clock, because `CACHE_OFF` is never locked. That does no harm: it is a single bit, its copy
+settles before a unit uses it, and both values give the same picture.
+
 Leave the recovery and removal checks from the output of the synchroniser, and from `unit_rst_n` in `vg_core`, to
 the flip-flops of the core switched on: these paths must meet the clock period. The reset net has a large fan-out and needs a buffer
 tree. For scan test, add a multiplexer behind the synchroniser and behind `unit_rst_n` that selects the test reset; the
@@ -542,8 +545,8 @@ BUS_ERROR and ERROR stand for all operations since the core was idle the last ti
 [cols="1,6",options="header"]
 |===
 |Bits |Description
-|3:0, 7:4, 11:8, 15:12 |Bits of red, green, blue, alpha, 0 to 8; 0: channel not present, reads as 1.0
-|19:16 |Bits of luminance, 0 to 8; not 0: the pixel consists of luminance only
+|3:0, 7:4, 11:8, 15:12 |Bits of red, green, blue, alpha, 0 to 8, more count as 8; 0: channel not present, reads as 1.0
+|19:16 |Bits of luminance, 0 to 8, more count as 8; not 0: the pixel consists of luminance only
 |22:20 |Log2 of the bits per pixel: 0, 2, 3, 4 or 5 for 1, 4, 8, 16 or 32 bits; other values count as 0
 |24 |1: sRGB encoded, 0: linear
 |25 |1: colour is premultiplied by alpha
@@ -660,7 +663,7 @@ Texture unit u = 0 is the drawn image, u = 1 the pattern paint. The base address
 |0x1E8 |IMAGE_EN |RW |0 |Bit 0 = 1: draw with the image of texture unit 0
 |+ 0x000 |TEX_PIXBITS |RW |0 |Texel format, see <<pixbits>>
 |+ 0x004 |TEX_PIXSHIFT |RW |0 |Texel format, see <<pixshift>>
-|+ 0x008 |TEX_ORG_X |RW |0 |Offset of the image in its rows, in texels, 0 to 16383
+|+ 0x008 |TEX_ORG_X |RW |0 |Offset of the image in its rows, in texels, 0 to 16383, for level 0
 |+ 0x00C |TEX_ORG_Y |RW |0 |Bits 2:0: rows above the image in its storage, for level 0
 |+ 0x010 |TEX_TILING |RW |0 |Outside of the image: 0 fill colour, 1 pad, 2 repeat, 3 reflect
 |+ 0x014 |TEX_QUALITY |RW |0 |0 nearest texel, 1 bilinear, 2 elliptical filter on mip levels
@@ -670,10 +673,12 @@ Texture unit u = 0 is the drawn image, u = 1 the pattern paint. The base address
 |+ 0x044 |TEX_PROJ |RW |0 |Bit 0 = 1: perspective, the last row isn't 0 0 1
 |+ 0x048 - 0x054 |TEX_FILL(0 - 3) |RW |0 |float; fill colour: red, green, blue, alpha, sRGB, not premultiplied
 |+ 0x100 + 16l |TEX_LV(l), 0 |RW |0 |Mip level l = 0 to 14: address of row 0
-|+ 0x104 + 16l |TEX_LV(l), 1 |RW |0 |Bytes from one row to the next, signed
-|+ 0x108 + 16l |TEX_LV(l), 2 |RW |0 |Width in texels, up to 16384
-|+ 0x10C + 16l |TEX_LV(l), 3 |RW |0 |Height in texels, up to 16384
+|+ 0x104 + 16l |TEX_LV(l), 1 |RW |0 |Bytes from one row to the next, signed; a multiple of the texel size
+|+ 0x108 + 16l |TEX_LV(l), 2 |RW |0 |Width in texels, up to 16384; more counts as 16384
+|+ 0x10C + 16l |TEX_LV(l), 3 |RW |0 |Height in texels, up to 16384; more counts as 16384
 |===
+
+A level whose width or height is 0 has no texels: it shows the fill colour everywhere, whatever `TEX_TILING` is, and the core reads nothing from it.
 
 === Mask layer
 
@@ -869,7 +874,7 @@ resolve: they decide where the samples of a pixel are and how many of them make 
 === Path format
 
 A path is a sequence of 32-bit words. Each command word is followed by its arguments. Bits 4:1 of the
-command word are the command; bit 0 = 1 means relative coordinates. Bits 7:5 must be 0, bits 31:8 are
+command word are the command; bit 0 = 1 means relative coordinates, and must be 0 for an arc. Bits 7:5 must be 0, bits 31:8 are
 ignored.
 
 [%unbreakable]
@@ -893,7 +898,7 @@ ignored.
 --
 
 The arc is p(t) = p0 + C + U cos(a0 + t da) + V sin(a0 + t da) for t = 0 to 1, where p0 is the current
-point. a0 and da are signed integers in units of 2^-30^ turns; x, y is the end point, always
+point: C, U and V are always relative to it. a0 and da are signed integers in units of 2^-30^ turns; x, y is the end point, always
 absolute. `PATH_SCALE` and `PATH_BIAS` don't apply to arcs. The driver function `vg_setup_arc()` converts
 the four arc commands of OpenVG (0x12 to 0x18), which the core rejects.
 
@@ -998,7 +1003,8 @@ it haven't changed anything.
 `IRQ_STATUS` bit 3 comes together with the others.
 * Without a list, a register write that was waiting is accepted now. Software that starts operations without looking at the state
 of the core should therefore look for BUS_ERROR in `IRQ_STATUS` at the end, and draw all of them again.
-* If an operation used the coverage buffer, set the buffer to 0 before you use it again. The core has forgotten which part of it is in use.
+* The core has forgotten which part of the coverage buffer is in use, whichever operation got the error. If shapes were waiting there for their
+resolve, or if a stopped operation used the buffer, set it to 0 and draw these shapes again.
 * `PERF_EDGES` doesn't count the edges of the stopped operations.
 * The core doesn't record the address of the error. The interconnect or the memory controller usually does.
 
@@ -1405,7 +1411,7 @@ configurations without it, but not in 4,476 of the 114,304 answers with it.
 [cols="2,5",options="header"]
 |===
 |Command |Test
-|`make rtl-check` |Lint, unit tests, example programs, random operations; in half of the random runs the core is reset during operations, in half of them the memory answers with errors, half of them start with random values in all registers and SRAMs; the same with overlapping operations, and with buffers in the tiled layout
+|`make rtl-check` |Lint, unit tests, example programs, random operations; in half of the random runs the core is reset during operations, in half of them the memory answers with errors, half of them start with random values in the SRAMs and most registers; the same with overlapping operations, and with buffers in the tiled layout
 |`make rtl-ddr5` |The DDR5 model against its timing rules, then the measurements of <<ddr5>>
 |`make rtl-ramulator` |The same with Ramulator 2 as the memory; both models check each other's commands
 |`make rtl-tiles` |The measurements of <<tile-shapes>>; every operation is compared with the C model

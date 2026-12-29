@@ -7,8 +7,8 @@
 #                                           packed registers and read registers back,
 #                                           half of them reset the core during draws,
 #                                           half of them get AXI error responses,
-#                                           half of them start with random values in all registers and SRAMs,
-#                                           two have DDR5 memory; the same for scenes
+#                                           half of them start with random values in SRAMs and registers,
+#                                           two have DDR5 memory, one late write responses; the same for scenes
 #   run.sh shapes DIR                       draws with more than 256 shapes
 #   run.sh overlap DIR N SEED               operations that overlap: 4 processes with random draws as
 #                                           command lists, 4 as register writes without waiting; half of
@@ -112,9 +112,11 @@ else
         case $i in 2|3|4|5) buserr=20 ;; *) buserr=0 ;; esac    # half of them with error responses
         ddr=0 bits=32 map=bg                            # two of them with DDR5 memory
         case $i in 2) ddr=4800 bits=16 ;; 7) ddr=3200 map=page ;; esac
+        wlat=10                                         # one with memory that takes its time to confirm a write
+        case $i in 6) wlat=1500 ;; esac
         samples=$((i / 2 % 2 * 3 + 1)) k=$((seed * 8 + i))
         if [ "$kind" = scenes ]; then set -- "scenes$i.bin" "$n" $samples $((k * n)); else set -- "$n" $k; fi
-        VG_SIM_ALIAS=$((i / 2 % 2)) VG_SIM_STALL=$stall VG_SIM_LATENCY=$lat VG_SIM_RESET=$cut VG_SIM_BUSERR=$buserr VG_SIM_RAND=$((i % 2 * (k + 1))) \
+        VG_SIM_ALIAS=$((i / 2 % 2)) VG_SIM_STALL=$stall VG_SIM_LATENCY=$lat VG_SIM_WLATENCY=$wlat VG_SIM_RESET=$cut VG_SIM_BUSERR=$buserr VG_SIM_RAND=$((i % 2 * (k + 1))) \
             VG_SIM_DDR5=$ddr VG_SIM_DDR5_BITS=$bits VG_SIM_DDR5_MAP=$map ./"$kind" "$@" > "$kind$i.log" 2>&1 &
     done
     wait

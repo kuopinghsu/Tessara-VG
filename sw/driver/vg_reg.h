@@ -33,7 +33,7 @@
 #define VG_REG_SURF_STRIDE      0x024   /* Frame Buffer Stride (bytes/row)   */
 #define VG_REG_SURF_WIDTH       0x028   /* Surface Width  (pixels)           */
 #define VG_REG_SURF_HEIGHT      0x02C   /* Surface Height (pixels)           */
-#define VG_REG_SURF_FORMAT      0x030   /* Surface Pixel Format              */
+#define VG_REG_SURF_FORMAT      0x030   /* Not used, see SURF_PIXBITS        */
 #define VG_REG_SURF_LAYOUT      0x034   /* VG_LAYOUT_*: buffers stored in tiles */
 
 /* --- Scissor / Viewport ---
@@ -62,14 +62,14 @@
 
 /* --- Fill Rule & Paint Mode --- */
 #define VG_REG_FILL_RULE        0x080   /* 0=NON_ZERO, 1=EVEN_ODD            */
-#define VG_REG_PAINT_MODE       0x084   /* Bit 0=Fill, Bit 1=Stroke          */
+#define VG_REG_PAINT_MODE       0x084   /* Not used: no effect               */
 #define VG_REG_BLEND_MODE       0x088   /* VG_REG_BLEND_*, see below         */
 #define VG_REG_IMAGE_MODE       0x08C   /* 0=Image, 1=Times paint, 2=Stencil */
-#define VG_REG_RENDERING_QUAL   0x090   /* VGRenderingQuality enum value     */
+#define VG_REG_RENDERING_QUAL   0x090   /* Not used, see AA_SAMPLES          */
 
 /* --- Flat Color Paint --- */
 #define VG_REG_FILL_COLOR       0x0A0   /* RGBA8888 fill colour              */
-#define VG_REG_STROKE_COLOR     0x0A4   /* RGBA8888 stroke colour            */
+#define VG_REG_STROKE_COLOR     0x0A4   /* Not used: no effect               */
 
 /* --- Stroke Parameters ---
  * Reserved: the core has no stroker, the driver turns strokes into polygons. */
@@ -118,7 +118,7 @@
 #define VG_REG_RAMP_STOP(n, k)  (0x2000 + (n) * 32 + (k) * 4) /* float offset,r,g,b,a */
 
 /* --- Pixel format descriptor (surface and textures) ---
- * BITS : [3:0] R bits [7:4] G [11:8] B [15:12] A [19:16] L
+ * BITS : [3:0] R bits [7:4] G [11:8] B [15:12] A [19:16] L, 0 to 8; more count as 8
  *        [22:20] log2(bits per pixel): 0, 2, 3, 4, 5; other codes count as 0
  *        [24] sRGB-encoded [25] premultiplied [26] luminance
  * SHIFT: [4:0] R shift [12:8] G [20:16] B [28:24] A
@@ -180,10 +180,10 @@
 
 /* --- Tile Engine --- (the tile size is a synthesis parameter: 64x8 pixels) */
 #define VG_REG_TILE_LIST_ADDR   0x204   /* Global edge buffer base address   */
-#define VG_REG_TILE_LIST_SIZE   0x208   /* Global edge buffer size (bytes)   */
+#define VG_REG_TILE_LIST_SIZE   0x208   /* Not used: no effect               */
 
 /* --- Anti-Aliasing --- */
-#define VG_REG_AA_SAMPLES       0x210   /* 0=1x1, 1=4x4, 2=8x8              */
+#define VG_REG_AA_SAMPLES       0x210   /* VG_AA_*: coverage samples per pixel */
 
 /* --- High-precision solid paint (float RGBA) --- */
 /* Same colour register as FILL_COLOR at full precision; the last write wins.
@@ -223,7 +223,7 @@
 #define VG_REG_LIST_KICK        0x288   /* Write any value to start          */
 #define VG_REG_LIST_POS         0x28C   /* Entries taken so far (read-only)  */
 
-/* --- Performance Counters (read-only) --- */
+/* --- Performance Counters (write 0 to start again) --- */
 #define VG_REG_PERF_CYCLES      0x300   /* Total clock cycles                */
 #define VG_REG_PERF_EDGES       0x304   /* Edges processed                   */
 #define VG_REG_PERF_CACHE_HIT   0x308   /* Texture cache hit count           */
@@ -233,15 +233,15 @@
  * Register Field Definitions
  * ========================================================================= */
 
-/* VG_REG_CTRL */
+/* VG_REG_CTRL: only START and CLEAR have an effect */
 #define VG_CTRL_START           (1u << 0)   /* Start rendering                */
-#define VG_CTRL_FLUSH           (1u << 1)   /* Flush pipeline                 */
-#define VG_CTRL_ABORT           (1u << 2)   /* Abort current operation        */
+#define VG_CTRL_FLUSH           (1u << 1)   /* no effect                      */
+#define VG_CTRL_ABORT           (1u << 2)   /* no effect                      */
 #define VG_CTRL_CLEAR           (1u << 3)   /* Fill the scissor area, no path */
-#define VG_CTRL_FE_EN           (1u << 4)   /* Front-End enable               */
-#define VG_CTRL_BE_EN           (1u << 5)   /* Back-End enable                */
-#define VG_CTRL_TEX_EN          (1u << 6)   /* Texture cache enable           */
-#define VG_CTRL_MASK_EN         (1u << 7)   /* Mask engine enable             */
+#define VG_CTRL_FE_EN           (1u << 4)   /* no effect                      */
+#define VG_CTRL_BE_EN           (1u << 5)   /* no effect                      */
+#define VG_CTRL_TEX_EN          (1u << 6)   /* no effect                      */
+#define VG_CTRL_MASK_EN         (1u << 7)   /* no effect, see MASK_EN         */
 
 /* VG_REG_STATUS */
 #define VG_STATUS_IDLE          (1u << 0)   /* 1 = accelerator is idle        */
@@ -302,9 +302,9 @@
 #define VG_GRAD_PATTERN         3   /* Texture unit 1 is the paint    */
 
 /* VG_REG_AA_SAMPLES */
-#define VG_AA_NONE              0   /* 1x1  */
-#define VG_AA_4X                1   /* 4x4  */
-#define VG_AA_8X                2   /* 8x8  */
+#define VG_AA_NONE              0   /* 1 sample                                          */
+#define VG_AA_4X                1   /* 8 samples                                         */
+#define VG_AA_8X                2   /* 32 samples with weights, radius of 0.75 pixels    */
 
 /* =========================================================================
  * Path Command Buffer Layout
@@ -353,7 +353,7 @@
  * pieces are accumulated in the coverage buffer this way. */
 #define VG_PATH_CMD_ARC_PARAM   0x1A
 #define VG_PATH_CMD_FLUSH       0x1C
-/* OR with 1 for REL variant */
+/* OR with 1 for REL variant; not for ARC_PARAM, whose C, U and V are always relative */
 #define VG_PATH_REL             0x01
 
 #endif /* VG_REG_H */

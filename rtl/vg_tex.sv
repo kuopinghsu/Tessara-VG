@@ -437,8 +437,8 @@ module vg_tex
       ssg  <= {iv8 < 0, iu8 < 0};
       nw1  <= i_lv ? ln.w : XW'(1);
       nh1  <= i_lv ? ln.h : XW'(1);
-      dw1  <= i_lv ? l0.w : XW'(1);
-      dh1  <= i_lv ? l0.h : XW'(1);
+      dw1  <= i_lv && l0.w != 0 ? l0.w : XW'(1);
+      dh1  <= i_lv && l0.h != 0 ? l0.h : XW'(1);
       sun1 <= i_s.un;
       se1  <= i_s.e;
       dw2  <= dw1;
@@ -1036,6 +1036,7 @@ module vg_tex
                                        input logic [XW-1:0] n);
     logic signed [BW-1:0] sn;  // {outside, position}
     sn = BW'($signed({1'b0, n}));
+    if (n == 0) return {1'b1, XW'(0)};  // an empty level shows the fill colour everywhere
     unique case (mode)
       2'd0:    return {c < 0 || c >= sn, XW'(c)};
       2'd1:    return {1'b0, c < 0 ? XW'(0) : c >= sn ? n - 1'b1 : XW'(c)};
@@ -1109,8 +1110,8 @@ module vg_tex
 
   // ==== cache ====================================================================================
   // Neighbouring rows and neighbouring lines use different banks, so a footprint of 4 x 1
-  // or 2 x 2 texels never conflicts.  Row bits are mixed into the set index because rows
-  // of an image are usually a power of two apart.
+  // or 2 x 2 texels never conflicts, except across the seam of a repeated image.  Row bits are
+  // mixed into the set index because rows of an image are usually a power of two apart.
   logic [3:0][    2:0] cb;  // bank
   logic [3:0][CSW-1:0] cs;  // set
   logic [3:0][   31:0] cl;  // line address for the set
@@ -1438,7 +1439,10 @@ module vg_tex
           "a mip level that does not exist")
   `VG_CHK(a_scale, scp_v |-> nu3[SN+1:SN] == 0 && nv3[SN+1:SN] == 0 && dw3 != 0 && dh3 != 0,
           "operands of the divider")
-  `VG_CHK(a_scale_q, sc_v[0] |-> sc_v[1] && sc_o == 0, "a scaled coordinate overflows")
+  `VG_CHK(a_scale_v, sc_v[0] |-> sc_v[1], "one coordinate without the other")
+  // the C core saturates as well, so the picture is the same
+  `VG_WARN(w_scale, sc_v[0] |-> sc_o == 0,
+           "a scaled coordinate is limited: the mip level is larger than level 0")
   // footprint
   `VG_CHK(a_box, t_v && k0 == K_EWA && !none |-> eu2 - eu1 < 30'sd512 && ev2 - ev1 < 30'sd512,
           "the footprint is too large")

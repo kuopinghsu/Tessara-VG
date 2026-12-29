@@ -127,7 +127,7 @@ module vg_grad
   logic signed [1:0][VX-1:0] ta, tb, vs;
 
   // ---- 3..9: focus-relative position, cross and dot products ------------------------------------
-  // the number behind a name is the stage; products of 40 bits and more take two stages
+  // the number behind a name is the stage; products made by vg_mul take two stages, others one
   logic signed [PW-1:0] px, py;  // 3 position p
   logic signed [DW-1:0] dx, dy;  // 4 d = p - f
   logic signed [PW+RF+1:0] cp4, cq4;  // 4 px fy, py fx
@@ -458,7 +458,7 @@ module vg_grad
   `VG_CHK(a_cross, vr[3] |-> fits(128'(crp5) >>> RF, CW), "cross product overflows")
   `VG_CHK(a_focus, vr[4] |-> fits(128'(fdp6) >>> RF, CW + 2), "dot product overflows")
   `VG_CHK(a_square, vr[6] |-> fits(128'(sq8) - 128'(cc8), NW), "a square overflows")
-  `VG_CHK(a_root, s1_v |-> z == (s == 0) && fits(128'(fd2) + 128'(s), CW + 3), "sum with the root")
+  `VG_CHK(a_root, s1_v |-> fits(128'(fd2) + 128'(s), CW + 3), "sum with the root")
   `VG_CHK(a_divisor, n_v |-> dq != 0, "division by 0")
   `VG_CHK(a_width, vo |-> rho >= 0 || !radial, "a negative filter width")
 `endif

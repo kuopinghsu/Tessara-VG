@@ -20,7 +20,8 @@
 // C model : vgc_draw(), vgc_clear(), vgc_resolve() in sw/cmodel/vg_core.c
 //
 // AXI4-Lite registers, AXI4 master, one interrupt, and one group of ports for each kind of SRAM.
-// This file connects the units and holds the control state machine and the set-up of a draw.
+// This file connects the units and holds the set-up of a draw.  vg_ctl controls the order of the
+// operations.
 //
 //   registers (vg_regs)
 //       |  start
@@ -459,15 +460,15 @@ module vg_core
   logic unit_rst_n;  // reset of the units: a flip-flop, so it has no glitches
 
   vg_axi #(
-    .NR (NR),
-    .NW (NW),
-    .DW (MDW),
+    .NR(NR),
+    .NW(NW),
+    .DW(MDW),
     .RQD(RQD),
     .WQD(WQD),
-    .RD ({
+    .RD({
       8'd4, 8'(DST_RD), 8'(TC_RD), 8'(256 / MC_LINE), 8'(DST_RD < 16 ? DST_RD : 16), 8'd16, 8'd4
     }),
-    .RB ({8'(LINE_B), 8'(LINE_B), 8'(TC_LINE), 8'(MC_LINE), 8'(LINE_B), 8'(LINE_B), 8'(LINE_B)})
+    .RB({8'(LINE_B), 8'(LINE_B), 8'(TC_LINE), 8'(MC_LINE), 8'(LINE_B), 8'(LINE_B), 8'(LINE_B)})
   ) u_mem (
     .clk,
     .rst_n(unit_rst_n),
@@ -890,6 +891,13 @@ module vg_core
       end
 
     assign tj_r[t] = attach && jc_r && bt == TW'(t);
+
+`ifdef VG_ASSERT
+    // Edges from memory: each one gets the free entry that it takes.  The check is here because the
+    // words are anything after a bus error, and the tiler doesn't know halt.
+    `VG_CHK(a_load, !halt && u_til.load && u_til.l_go |-> u_til.e_we,
+            "a free entry is used without an edge")
+`endif
   end
 
   // The rasteriser takes the jobs of the operation in the back part, from a register.
@@ -967,16 +975,21 @@ module vg_core
     end
   // The shapes may be from a larger surface that was never resolved, for example when software draws
   // everything again after a bus error.  A resolve must stay inside of the buffer of this surface.
-  // cfg is valid for more than a clock before start.
+  // The copy cfg may take until start to settle (LAT in vg_ctl), so the limits are right one clock
+  // later; the resolve unit starts then.
+  logic rstart;
   always_ff @(posedge clk) begin
     rx1 <= cx1 < cfg.w ? cx1 : cfg.w;
     ry1 <= cy1 < cfg.h ? cy1 : cfg.h;
   end
+  always_ff @(posedge clk or negedge unit_rst_n)
+    if (!unit_rst_n) rstart <= 1'b0;
+    else rstart <= start && resolving;
 
   vg_resolve u_res (
     .clk,
     .rst_n (unit_rst_n),
-    .start (start && resolving),
+    .start (rstart),
     .cfg,
     .cx0,
     .cy0,
@@ -1284,6 +1297,9 @@ module vg_core
           "chunks from the wrong unit")
   `VG_CHK(a_src, ready && fast && !sink |-> col_ok(src), "constant colour larger than 1.0")
   `VG_CHK(a_piece, unit_rst_n && dp_v |-> fast, "a piece in a draw with pixels")
+  // words from memory; after a bus error they are anything
+  `VG_CHK(a_cover, vc_v && !halt |-> 6'($countones(vc.smp)) <= cfg.smp_n && vc.cov <= WONE,
+          "more samples than a pixel has: AA_SAMPLES has changed, or the buffer wasn't cleared")
   // software may switch the texture cache at any time: one bit, so the draw gets the old value or the new one
   state_t ck_regs;
   always_comb begin
@@ -1298,9 +1314,10 @@ module vg_core
   `VG_CHK(a_end, flush || (done && !bus_err) |-> !ck_used,
           "a unit is busy after the end of the operation")
   `VG_CHK(a_reset, $fell(unit_rst_n) |-> $past(mem_quiet), "units are reset with open transactions")
-  // progress: something moves between two units, or on the bus, unless the memory takes that long
-  localparam int CK_WAIT = 200000;
-  logic [17:0] ck_still;  // clocks without that
+  // Progress: something moves between two units, or on the bus, unless the memory takes that long.
+  // The longest pause that is right: a tiler divides for every edge of a full store.
+  localparam int CK_WAIT = 200000 + (18 << EAW) / OPT_EDGE_UNITS;
+  logic [19:0] ck_still;  // clocks without that
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) ck_still <= '0;
     else if (!busy || (e_v && e_r[ft]) || (j_v && j_r) || (c_v && c_r) || (op_v && op_r) ||

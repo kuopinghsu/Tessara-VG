@@ -224,7 +224,10 @@ def picture(gds, png, width):
     v.max_hier()
     v.zoom_fit()
     bb = v.active_cellview().cell.dbbox()
-    v.save_image(png, width, round(width * bb.height() / bb.width()))
+    part = png[:-4] + '.part.png'      # a run that is stopped in here leaves no half of a picture
+    v.save_image(part, width, round(width * bb.height() / bb.width()))
+    os.replace(part, png)
+    v._destroy()                       # else all blocks stay in memory until the chip comes, with 8 GB of its own
     print(png)
 
 

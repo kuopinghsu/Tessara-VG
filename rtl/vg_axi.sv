@@ -469,20 +469,20 @@ module vg_axi
           "valid right after reset")
   // the bursts on W have the lengths of those on AW, in the same order
   logic [7:0] ck_len[256];
-  logic [7:0] ck_ai, ck_wi, ck_bi;  // bursts: addresses, data, responses
+  logic [15:0] ck_ai, ck_wi, ck_bi;  // bursts: addresses, data, responses; 255 per client may wait
   logic [7:0] ck_wb;  // beats of this burst
   always_ff @(posedge clk or negedge rst_n)
     if (!rst_n) {ck_ai, ck_wi, ck_bi, ck_wb} <= '0;
     else begin
-      if (wgo) ck_len[ck_ai] <= 8'(ai.b1 - ai.b0);
-      ck_ai <= ck_ai + 8'(wgo);
-      ck_bi <= ck_bi + 8'(m_bvalid);
+      if (wgo) ck_len[ck_ai[7:0]] <= 8'(ai.b1 - ai.b0);
+      ck_ai <= ck_ai + 16'(wgo);
+      ck_bi <= ck_bi + 16'(m_bvalid);
       if (m_wvalid && m_wready) begin
         ck_wb <= m_wlast ? '0 : ck_wb + 1'b1;
-        ck_wi <= ck_wi + 8'(m_wlast);
+        ck_wi <= ck_wi + 16'(m_wlast);
       end
     end
-  `VG_CHK(a_wlast, m_wvalid |-> m_wlast == (ck_wb == ck_len[ck_wi]), "WLAST on a wrong beat")
+  `VG_CHK(a_wlast, m_wvalid |-> m_wlast == (ck_wb == ck_len[ck_wi[7:0]]), "WLAST on a wrong beat")
   // ---- AXI4, the memory -------------------------------------------------------------------------
   `VG_CHK(a_rid, m_rvalid |-> int'(m_rid) < NR, "memory: unknown RID")
   `VG_CHK(a_bid, m_bvalid |-> int'(m_bid) < NW, "memory: unknown BID")

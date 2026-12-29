@@ -34,6 +34,10 @@
 // both inside `ifdef VG_ASSERT.  The macros expect a clock clk and, but for VG_CHK_NR, a reset
 // rst_n.
 //
+// In a generate loop, $past, $stable, $rose, $fell, |=> and VG_HOLD must not get signals that are
+// declared in the loop: Verilator (5.047) then takes the past value of the first copy for all of
+// them.  Signals of the module with the genvar as index are right.
+//
 // Macros
 //   VG_CHK      condition in every clock outside of reset; error
 //   VG_CHK_NR   the same for a module without reset

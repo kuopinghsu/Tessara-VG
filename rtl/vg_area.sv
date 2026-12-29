@@ -138,9 +138,10 @@ module vg_area
   `VG_CHK(a_number, sc_n <= 6'd32, "number of rectangles")
   `VG_CHK(a_stable, busy |-> $stable({w, h, sc_en, sc_n, rect}), "a register changes")
   for (genvar i = 0; i < NT; i++) begin : g_ck
-    `VG_CHK(a_area,
-            ar[i].some |-> ar[i].x0 < ar[i].x1 && ar[i].y0 < ar[i].y1 &&
-            ar[i].x1 <= XW'(MAX_DIM) && ar[i].y1 <= XW'(MAX_DIM),
+    wire ck_in = ar[i].x1 <= XW'(MAX_DIM) && ar[i].y1 <= XW'(MAX_DIM);
+    wire ck_size = ar[i].x0 < ar[i].x1 && ar[i].y0 < ar[i].y1;
+    // only a new area: before the first operation it has any value
+    `VG_CHK(a_area, $past(v[4] && tq == TW'(i)) && ar[i].some |-> ck_in && ck_size,
             "area is empty or too large")
     `VG_CHK(a_other, $past(v[4] && tq != TW'(i)) |-> $stable(ar[i]), "area of the other tiler")
   end

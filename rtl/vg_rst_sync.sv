@@ -66,6 +66,6 @@ module vg_rst_sync #(
 `ifdef VG_ASSERT
   // ---- checks: see vg_assert.svh ----------------------------------------------------------------
   `VG_CHK_NR(a_assert, !arst_n |-> !rst_n, "the core runs although reset is active")
-  `VG_CHK_NR(a_release, $rose(rst_n) |-> $past(arst_n, STAGES - 1), "reset ends too early")
+  `VG_CHK_NR(a_release, $rose(rst_n) |-> $past(arst_n, STAGES), "reset ends too early")
 `endif
 endmodule

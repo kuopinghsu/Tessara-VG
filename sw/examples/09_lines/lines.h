@@ -83,9 +83,9 @@ static void le_dashed(const LineEmitter *e,
 
 /* The full "lines" scene used by both tests.
  * Surface is 240 x 160 px.
- * Note: lines are kept >= 3 px wide because the cmodel's box-filter AA
- * (8x8 samples in a 0.5-radius pixel square) and the RI's Gaussian-disk
- * filter give visibly different coverage for sub-pixel-thin features.
+ * Note: lines are kept >= 3 px wide because the cmodel's AA (32 samples
+ * with weights) and the RI's Gaussian-disk filter can give slightly
+ * different coverage for sub-pixel-thin features.
  * Real applications using the cmodel should follow the same guideline. */
 static void lines_render_scene(const LineEmitter *e)
 {

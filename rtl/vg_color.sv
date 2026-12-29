@@ -235,7 +235,7 @@ module vg_unpremul
           y3[c] <= CF'(j[2].c[c] << k2);
           pl7[c] <= (RW + 17)'(r6) * (RW + 17)'(y6[c][16:0]);
           ph7[c] <= (RW + CF - 17)'(r6) * (RW + CF - 17)'(y6[c][CF-1:17]);
-          e8[c]  <= chan_t'(({ph7[c], 17'd0} + (RW + CF)'(pl7[c]) + HALF) >> (RW - 2));
+          e8[c] <= chan_t'(({ph7[c], 17'd0} + (RW + CF)'(pl7[c]) + HALF) >> (RW - 2));
           m9[c]  <= (CF + 2)'(j[8].a) * (CF + 2)'(e8[c][16:0]) +
               {(CF - 15)'(j[8].a) * (CF - 15)'(e8[c][CF:17]), 17'd0};
           d10[c] <= {j[9].c[c][1:0], CF'(j[9].a >> 1)} - m9[c];

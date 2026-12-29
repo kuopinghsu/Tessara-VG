@@ -287,8 +287,8 @@ module vg_ewa_setup
     else {dgo1, dgo2} <= {dgo, dgo1};
 
   always_ff @(posedge clk) begin
-    lw0 <= lvl[0].w;
-    lh0 <= lvl[0].h;
+    lw0 <= lvl[0].w != 0 ? lvl[0].w : XW'(1);
+    lh0 <= lvl[0].h != 0 ? lvl[0].h : XW'(1);
     lw  <= lvl[lv].w;
     lh  <= lvl[lv].h;
     nx1 <= nx;
@@ -338,8 +338,7 @@ module vg_ewa_setup
         S_C3W: if (dv_v) st <= S_A1;
         S_A1: st <= S_A1B;
         S_A1B: st <= S_A2;
-        // roots of S_C1 may still run
-        S_A2: if (!r0_b && !r1_b) st <= S_A3;
+        S_A2: st <= S_A3;
         S_A3: st <= S_A3B;
         S_A3B: st <= S_A4;
         S_A4: st <= S_A5;
@@ -398,8 +397,11 @@ module vg_ewa_setup
         ov0 <= sq0 > 62'(LIM2);
         ov1 <= sq1 > 62'(LIM2);
       end
-      S_L0W, S_C2W: if (dv_v) for (int i = 0; i < 2; i++) d[i] <= 31'(sgn(dq[i], sg_q[i]));
-      S_L1W, S_C3W: if (dv_v) for (int i = 2; i < 4; i++) d[i] <= 31'(sgn(dq[i], sg_q[i]));
+      // a level that is larger than level 0 can overflow
+      S_L0W, S_C2W:
+      if (dv_v) for (int i = 0; i < 2; i++) d[i] <= 31'(satw(128'(sgn(dq[i], sg_q[i])), EF + 15));
+      S_L1W, S_C3W:
+      if (dv_v) for (int i = 2; i < 4; i++) d[i] <= 31'(satw(128'(sgn(dq[i], sg_q[i])), EF + 15));
       S_A1B: begin
         p0 <= 63'($signed(dd[1])) + 63'($signed(dd[3]));
         p1 <= 63'(d01) + 63'(d23);
@@ -424,13 +426,14 @@ module vg_ewa_setup
     endcase
   end
 
-  wire unused = &{1'b0, dv_o, dovf, prj, r0_r, r1_r, r0_t, r1_t};
+  wire unused = &{1'b0, dv_o, dovf, prj, r0_r, r1_r, r0_b, r1_b, r0_t, r1_t};
 
 `ifdef VG_ASSERT
   // ---- checks: see vg_assert.svh ----------------------------------------------------------------
   `VG_CHK(a_st, st <= S_DONE, "illegal state")
   `VG_HOLD(a_out, vo, ro, e)
-  `VG_CHK(a_div, dgo2 |-> dv_r && (den != 0 || !e.ok), "division by 0, or by a busy unit")
+  `VG_CHK(a_div, dgo2 |-> dv_r && (den != 0 || (st == S_A6 && !e.ok)),
+          "division by 0, or by a busy unit")
   `VG_CHK(a_root, rgo |-> r0_r && r1_r, "a root in a busy unit")
   `VG_CHK(a_ready, st == S_A6 && dv_v |-> &rdone, "the size of the box is not ready")
   `VG_CHK(a_level, st != S_IDLE && lv != 0 |-> lv < levels, "a mip level that does not exist")
@@ -439,12 +442,10 @@ module vg_ewa_setup
     // the C core computes modulo 2^64 as well, so the picture is the same
     `VG_WARN(w_num, st == S_P2 |-> fits(128'($signed(m_q[i])) - (128'($signed(pr[i])) >>> UF), 64),
              "a derivative overflows: the position is far outside of the image")
-    `VG_CHK(a_axis,
-            dv_v && (i < 2 ? st inside {S_L0W, S_C2W} : st inside {S_L1W, S_C3W}) |->
-            !dovf[i] && fits(
-                128'(sgn(dq[i], sg_q[i])), 31
-            ),
-            "an axis overflows")
+    `VG_CHK(
+        a_axis,
+        dv_v && st == (i < 2 ? S_C2W : S_C3W) |-> !dovf[i] && fits(128'(sgn(dq[i], sg_q[i])), 31),
+        "an axis overflows")
   end
   // a coefficient enlarged by 5 / 4
   function automatic logic ck_big(input logic signed [63:0] a, input logic signed [63:0] f);

@@ -11,6 +11,24 @@ report with timing, area, gate count and a picture. All tools are open source an
 | Tools | Yosys with slang and ABC, OpenROAD, OpenSTA, KLayout |
 | Goal | 500 MHz (2.0 ns, of which 0.05 ns are kept for clock uncertainty) |
 
+## Result
+
+The last complete layout is from 2026-12-29. Its gates come from commit 843e10f, so the corrections of the review of
+2026-12-28 (ef441aa and later) are not in it.
+
+| | |
+|---|---|
+| Clock | 500 MHz. Smallest margin with all gates and wires: 0.009 ns for setup, 0.005 ns for hold, behind 0.05 ns for clock uncertainty |
+| Size | 5.10 mm × 5.66 mm = 28.9 mm², in 27 blocks |
+| Gates | 6.8 million gate equivalents (NAND2_X1) without SRAMs; 4.0 million cells after place and route |
+| SRAMs | 166 macros |
+| Design rules | 0 violations in all blocks and in the chip, 0 antenna violations |
+
+These numbers hold for typical conditions only. A real chip would also have to be checked with slow and fast transistors,
+other voltages and temperatures, and for noise and voltage drop. 3,505 outputs are beyond a limit of the library, nearly
+all with too much load; their delays count in the timing, but are extrapolated. The layout has not been compared with the netlist
+by a tool of its own (LVS).
+
 ## Use
 
 The computer needs [Docker](https://docs.docker.com/get-started/get-docker/) and nothing else. The same image serves

@@ -10,6 +10,7 @@
  * Environment:
  *   VG_SIM_CHECK=0     no comparison with the C core
  *   VG_SIM_LATENCY=n   clocks from a read request to its first data beat (default 40)
+ *   VG_SIM_WLATENCY=n  clocks from the last data beat of a write to its response (default 10)
  *   VG_SIM_DDR5=4800   DDR5 memory with a controller behind the AXI master (ddr5.h) instead of the fixed
  *                      latency; 4800 or 3200 million transfers per second.  VG_SIM_DDR5_BITS: 16 or 32 bits (default 32),
  *                      VG_SIM_DDR5_MAP: "bg" (default) or "page", how addresses go to banks,
@@ -28,8 +29,9 @@
  *                      read registers back
  *   VG_SIM_RESET=n     1..100: in n % of the operations rst_n goes low in the middle of the draw, at
  *                      any phase of the clock; the coverage buffer is cleared and the operation done again
- *   VG_SIM_BUSERR=n    1..100: in n % of the operations the memory answers with SLVERR or DECERR; the core
- *                      must stop, finish its transactions and interrupt; then the operation is done again.
+ *   VG_SIM_BUSERR=n    1..100: in n % of the operations the memory answers with SLVERR or DECERR, and with
+ *                      random data in this beat; the core must stop, finish its transactions and interrupt;
+ *                      then the operation is done again.
  *                      VG_SIM_RQD, VG_SIM_WQD: depth of the FIFOs, if the parameters RQD, WQD are changed
  *   VG_SIM_BATCH=n     operations overlap: up to n of them are collected and then given to the core
  *                      together, so it always has the next one waiting.  The C core draws at once, into the
@@ -41,8 +43,9 @@
  *                      layout, while the program and the C core go on with rows: the memory of the simulator
  *                      changes the addresses.  2: a random choice for each buffer.  Buffers that the program
  *                      itself keeps in tiles (VG_REG_SURF_LAYOUT) stay as they are.
- *   VG_SIM_RAND=n      the power-up leaves random values in all registers and SRAMs of the core, n is the seed;
- *                      default: 0 everywhere.  The checks in the RTL start when the first reset ends
+ *   VG_SIM_RAND=n      the power-up leaves random values in all SRAMs and in most registers of the core, n is the
+ *                      seed; default: 0 everywhere.  Registers that Verilator keeps in a variable for the port of
+ *                      a module (__Vcellout__) always start at 0.  The checks in the RTL start when the first reset ends
  *   VG_SIM_STATS=file  one line per operation: what it was, clocks, pixels, cache, bus use
  *                      (with PROF=1 at build time also the states and waits of the units)
  *   PROF=1 at build time: the program ends with a table of what the core did in every clock, and
@@ -102,7 +105,7 @@ struct sim_t {
     bool random = power_up(ctx);
     Vvg_top t;
     uint64_t now = 0;
-    long check = env("VG_SIM_CHECK", 1), lat = env("VG_SIM_LATENCY", 40), stall = env("VG_SIM_STALL", 0), nocache = env("VG_SIM_NOCACHE", 0), cut = env("VG_SIM_RESET", 0), buserr = env("VG_SIM_BUSERR", 0);
+    long check = env("VG_SIM_CHECK", 1), lat = env("VG_SIM_LATENCY", 40), wlat = env("VG_SIM_WLATENCY", 10), stall = env("VG_SIM_STALL", 0), nocache = env("VG_SIM_NOCACHE", 0), cut = env("VG_SIM_RESET", 0), buserr = env("VG_SIM_BUSERR", 0);
     FILE *stats = getenv("VG_SIM_STATS") ? fopen(getenv("VG_SIM_STATS"), "w") : nullptr;
     std::vector<window_t> win;
     uint32_t next_bus = 0;
@@ -474,6 +477,7 @@ struct sim_t {
         t.m_rvalid = rv;
         if (rv) { burst_t &b = rd[pick]; memcpy(&t.m_rdata, b.d + 16 * b.beat, 16); t.m_rid = b.id; t.m_rlast = b.beat == b.beats - 1; }
         t.m_rresp = rv && fail(0) ? 2 + (rand() & 1) : 0;
+        if (t.m_rresp) for (int i = 0; i < 4; i++) t.m_rdata[i] = (uint32_t)rand() * 0x9E3779B1u ^ (uint32_t)rand();      // means nothing
         bool bv = !wr.empty() && wr.front().id != 99 && wr.front().t <= now && !pause();
         t.m_bvalid = bv;
         if (bv) t.m_bid = wr.front().id;
@@ -502,7 +506,7 @@ struct sim_t {
             if (w.id != 99) continue;
             if (aw.empty()) break;
             if (aw.front().beats != w.beats) { fprintf(stderr, "vg_sim: write burst length\n"); abort(); }
-            w.id = aw.front().id; w.addr = aw.front().addr; w.t = ddr ? NEVER : now + 10 + (stall ? rs % 40 : 0); aw.pop_front();
+            w.id = aw.front().id; w.addr = aw.front().addr; w.t = ddr ? NEVER : now + wlat + (stall ? rs % 40 : 0); aw.pop_front();
         }
         if (bv) { wdone_t &w = wr.front(); mem_write(w.addr, w.d, w.s, 16 * w.beats); wr.pop_front(); }
         aw_ok = t.s_awvalid && t.s_awready; ar_ok = t.s_arvalid && t.s_arready; r_ok = t.s_rvalid && t.s_rready; r_data = t.s_rdata;
@@ -639,10 +643,10 @@ struct sim_t {
             if (!(u ? (c->rf[VG_REG_GRAD_TYPE / 4] & 3) == VG_GRAD_PATTERN : c->rf[VG_REG_IMAGE_EN / 4] & 1)) continue;
             int n = (int)q[VG_TEX_LEVELS / 4]; n = n < 1 ? 1 : n > VG_MAX_MIP ? VG_MAX_MIP : n;
             for (int l = 0; l < n; l++) {
-                const uint32_t *v = &q[VG_TEX_LV(l, 0) / 4];
-                // rows: with those above the image in its storage
-                f(u, l, pic_t { c->tex_ptr[u][l], (int32_t)v[1], (long)(int32_t)v[3] + (l ? 0 : (long)(q[VG_TEX_ORG_Y / 4] & 7)),
-                    (((size_t)(l ? 0 : q[VG_TEX_ORG_X / 4] & 0x3FFF) + v[2]) * (1u << l2bpp(q[0])) + 7) / 8, (q[VG_TEX_LAYOUT / 4] & 1) != 0 });
+                const uint32_t *v = &q[VG_TEX_LV(l, 0) / 4], w = std::min<uint32_t>(v[2], VG_MAX_DIM), h = std::min<uint32_t>(v[3], VG_MAX_DIM);
+                // rows: with those above the image in its storage; an empty level has no memory
+                f(u, l, pic_t { c->tex_ptr[u][l], (int32_t)v[1], !w || !h ? 0 : (long)h + (l ? 0 : (long)(q[VG_TEX_ORG_Y / 4] & 7)),
+                    (((size_t)(l ? 0 : q[VG_TEX_ORG_X / 4] & 0x3FFF) + w) * (1u << l2bpp(q[0])) + 7) / 8, (q[VG_TEX_LAYOUT / 4] & 1) != 0 });
             }
         }
     }
@@ -777,6 +781,7 @@ struct sim_t {
             while (!t.irq) {
                 if (!step()) return false;
                 if (poke) reg_write(VG_REG_IRQ_STATUS, 0);               // clears nothing, also not an event of this clock
+                if (stall && rand() % 500 == 0) { reg_write(VG_REG_LIST_ADDR, 0); reg_write(VG_REG_LIST_SIZE, (uint32_t)rand() % 4); }      // those of the next list
                 if (stall && rand() % 500 == 0 && !t.irq) {              // software looks at STATUS from time to time
                     uint32_t s = reg_read(VG_REG_STATUS);
                     if (s & VG_STATUS_IDLE) for (int i = 0; i < 4; i++) tick();
@@ -939,6 +944,16 @@ struct sim_t {
             reg_write(VG_REG_IRQ_STATUS, 0xFFFFFFFFu);
             if (uint32_t z = reg_read(VG_REG_IRQ_STATUS)) { fprintf(stderr, "vg_sim: operation %ld: irq status %08x after clearing it\n", op, z); abort(); }
             for (int i = 0; i < 40; i++) { tick(); if (t.irq || t.m_arvalid || t.m_awvalid || t.m_wvalid) { fprintf(stderr, "vg_sim: operation %ld: not quiet after a bus error\n", op); abort(); } }
+            // A list without an operation, even without an entry: the error belongs to the past, STATUS is clean.
+            if (seen && rand() % 2) {
+                if (!listed) win.push_back({ (next_bus + 63) & ~63u, (uint8_t *)idle_list.data(), idle_list.size() * 4, false, "command list", 0, 0, {} });
+                reg_write(VG_REG_LIST_ADDR, win.back().bus); reg_write(VG_REG_LIST_SIZE, (uint32_t)rand() % 21); reg_write(VG_REG_LIST_KICK, 1);
+                uint32_t z = 0, i;
+                for (uint64_t from = now; !((z = reg_read(VG_REG_STATUS)) & VG_STATUS_IDLE); ) if (now - from > 20000) { fprintf(stderr, "vg_sim: operation %ld: a list after a bus error hangs\n", op); _Exit(3); }
+                i = reg_read(VG_REG_IRQ_STATUS);
+                if (z != VG_STATUS_IDLE || i != VG_IRQ_LIST_DONE) { fprintf(stderr, "vg_sim: operation %ld: status %08x irq %08x after a list without an operation\n", op, z, i); abort(); }
+                reg_write(VG_REG_IRQ_STATUS, 0xFFFFFFFFu); tick(); tick(); tick();
+            }
             memcpy(s0, k.data(), sn);
             if (c->cov) memset(c->cov, 0, cn);     // software clears the coverage buffer
             ref.cx0 = ref.cy0 = INT32_MAX; ref.cx1 = ref.cy1 = 0;

@@ -79,7 +79,8 @@ module vg_ctl #(
   input  logic          fe_busy,
   input  logic          fe_bad,      // error in the path, constant after the end of vg_fe
   input  logic [NT-1:0] t_busy,
-  input  logic [NT-1:0] t_done,      // pulse: all shapes of the draw have left the tiler
+  input  logic [NT-1:0] t_done,      // pulse: the last shape of the draw is queued or drawn; its
+                                     // jobs may still be in the tiler, see t_busy
   input  logic [NT-1:0] t_err,       // too many edges
   // back part
   output logic          ld_b,        // copy the registers for the back part
@@ -194,7 +195,7 @@ module vg_ctl #(
 
   // ---- front part -------------------------------------------------------------------------------
   logic [   2:0] fc;  // clocks to wait
-  logic [NT-1:0] t_fin;  // the tiler has sent all edges of its operation
+  logic [NT-1:0] t_fin;  // the tiler takes no more edges of its operation
   logic [NT-1:0] t_bad;  // .. and the path was bad
   logic fe_q, bad_q;  // from vg_fe, one clock later
 

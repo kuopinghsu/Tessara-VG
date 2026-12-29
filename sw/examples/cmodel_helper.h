@@ -62,7 +62,7 @@ static void cm_reg_f(vg_cmodel_t cm, uint32_t reg, float v)
 static void cm_wr(void *cm, uint32_t reg, uint32_t v) __attribute__((unused));
 static void cm_wr(void *cm, uint32_t reg, uint32_t v) { vg_cmodel_reg_write((vg_cmodel_t)cm, reg, v); }
 
-/* Set identity affine transform + default path scale/bias + 8x8 AA. */
+/* Set identity affine transform + default path scale/bias + best AA. */
 static void cm_set_identity(vg_cmodel_t cm)
 {
     cm_reg_f(cm, VG_REG_MATRIX_SX,  1.0f);

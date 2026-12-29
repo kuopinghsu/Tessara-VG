@@ -176,7 +176,8 @@ clocks, `EAW` = 13 saves 2 %.
 ## Texture cache
 
 By default 16 KB, 4 banks, 4-way, least recently used line replaced. Neighbouring rows and neighbouring
-lines are in different banks, so a bilinear footprint takes one clock. A miss doesn't stop the pipeline:
+lines are in different banks, so a bilinear footprint takes one clock, except across the seam of a repeated image.
+A miss doesn't stop the pipeline:
 the pixel waits in a queue of 128 while later pixels are looked up, and up to 32 lines are on
 their way from memory. Every draw starts with an empty cache, so software never has to flush it.
 Bit 0 of register `0x310` switches the cache off, for measurements.
@@ -285,9 +286,13 @@ DDR5-4800 with 32 bits. Only clocks are compared; the small core may reach anoth
 - After reset the core accepts register accesses after 2048 clocks; until then the bus waits.
 - An AXI error response (SLVERR, DECERR) stops all started operations and the command list: the core
   finishes the open transactions, sets the error bits in `STATUS` and `IRQ_STATUS` (31 and 30) and raises `irq`. Registers keep their values.
-- Set the coverage buffer to 0 after a reset, and after an error in an operation that uses it.
+- After a reset and after any AXI error, the core no longer knows which part of the coverage buffer is in use, even if the operation
+  with the error didn't use it. If shapes were waiting there for their resolve, set the buffer to 0 and draw them again. An illegal path
+  or too many edges change nothing.
 - Keep `SURF_WIDTH`, `SURF_SAMPLES`, `AA_SAMPLES` and `SURF_LAYOUT` the same from the first draw into the
   coverage buffer to its resolve.
+- Addresses and strides are multiples of the pixel size, for the surface as for every mip level of an image. `COV_ADDR` is a multiple of 4,
+  `TILE_LIST_ADDR` and `LIST_ADDR` of 64. In the tiled layout every address is a multiple of 2048 and every stride a positive multiple of 256.
 - With 32 samples per pixel, `MASK_ADDR` and `MASK_STRIDE` are multiples of 4.
 - `IMAGE_MODE` takes 0, 1, 2 (normal, multiply, stencil), not the `VGImageMode` values of OpenVG.
 - Ramp stops (`0x2000` and up) are write-only.
@@ -314,7 +319,7 @@ logic as without them.
 | Kind | What is checked | Macro |
 |---|---|---|
 | protocol | a valid word stays, unchanged, until it is taken, at every stream between two units; the rules of AXI4 and AXI4-Lite on both sides of the port: burst length, size, alignment, order per ID, `last`, one response per request | `VG_HOLD`, `VG_CHK` |
-| pipeline | FIFOs and cuts give back their words in order; a delay line gives them after the right number of clocks; two units that work in step stay in step; configuration does not change while a unit uses it; copies of the registers have settled when a part starts; something moves at least every 200,000 clocks | `VG_CHK` |
+| pipeline | FIFOs and cuts give back their words in order; a delay line gives them after the right number of clocks; two units that work in step stay in step; configuration does not change while a unit uses it; copies of the registers have settled when a part starts; something moves at least every 200,000 clocks (more with an edge store that takes longer: 18 x 2^`EAW` / `VG_EDGE_UNITS` clocks are added) | `VG_CHK` |
 | completeness | what goes in comes out: edges, tiles, pixels, items, texels, cache lines, bytes to memory, register writes of a list. The balance never falls below 0 and is 0 when the unit is at rest. A job of a cache reads the line it has asked for | `VG_BALANCE` |
 | range | states, pointers, counters, colours up to 1.0, premultiplied colours up to alpha, weights that add up to 1.0, texels inside of the level, pixels inside of the surface and the scissor, addresses inside of a buffer | `VG_CHK` |
 | arithmetic | products of the pipelined multipliers, quotients, remainders and roots against the exact value; no divisor is 0; sums and casts that drop bits lose nothing; no counter wraps | `VG_CHK` |
@@ -373,8 +378,9 @@ While they run, a terminal shows the tests done, the elapsed and the remaining t
 config and the number of different files; a log file gets such a line every minute. Results are in
 `build/rtl/cosim/cts_run1` (`cts_run2` for a second run at the same time). Ctrl-C stops a run.
 
-Half of the random tests start with random values in all registers and SRAMs instead of zeros, so a result that depends on
-the state after power-up is noticed. `VG_SIM_RAND=n` does this in any target; n is the seed.
+Half of the random tests start with random values in the SRAMs and most registers instead of zeros, so a result that depends on
+the state after power-up is noticed. `VG_SIM_RAND=n` does this in any target; n is the seed. Registers that Verilator keeps in a
+variable for the port of a module (`__Vcellout__`) always start at 0.
 
 `tiger` links `sw/examples/07_tiger/main.c`, fills and strokes, with all three and compares the pictures.
 The RTL must match the C model exactly, the C model must be close to the reference. Pictures are in

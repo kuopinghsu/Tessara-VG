@@ -34,7 +34,8 @@
 // Path data: a command word, then its arguments, 32 bits each (floats, for arcs also angles).
 //   0x00 close   0x02 move   0x04 line   0x06 horizontal line   0x08 vertical line   0x0A quadratic
 //   0x0C cubic   0x0E smooth quadratic   0x10 smooth cubic   0x1A arc   0x1C end of the shape
-//   bit 0 = 1: relative coordinates
+//   bit 0 = 1: relative coordinates; 0 for an arc, whose centre and axes are always relative to
+//   the current point and whose end point is always absolute
 // Every shape is closed automatically.  An illegal or incomplete command ends the path in front of
 // it and sets bad: what was read until then is drawn, and vg_path_fetch requests nothing more.
 //
