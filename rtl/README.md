@@ -373,6 +373,9 @@ While they run, a terminal shows the tests done, the elapsed and the remaining t
 config and the number of different files; a log file gets such a line every minute. Results are in
 `build/rtl/cosim/cts_run1` (`cts_run2` for a second run at the same time). Ctrl-C stops a run.
 
+Half of the random tests start with random values in all registers and SRAMs instead of zeros, so a result that depends on
+the state after power-up is noticed. `VG_SIM_RAND=n` does this in any target; n is the seed.
+
 `tiger` links `sw/examples/07_tiger/main.c`, fills and strokes, with all three and compares the pictures.
 The RTL must match the C model exactly, the C model must be close to the reference. Pictures are in
 `build/tiger`; `compare.png` shows them side by side. `SIZE=1024` sets the width in pixels.

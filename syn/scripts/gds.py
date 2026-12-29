@@ -2,6 +2,8 @@
 """Layout (GDS) of a routed block: wires from the DEF file, cells and SRAMs from their own layouts.
 Runs inside the vg-pnr image.   usage: gds.py <name.def> <out.gds> <name of the top cell> [cell.gds ...]
 Every cell.gds needs its cell.lef beside it.
+       with LIGHT=<width of the edge in um>,<layer>: for the check of the chip (drc.py --own).  Of the blocks only the edges
+       are complete; inside there are only the layers from this GDS number on.
 
 A cell.gds that contains the library cells itself (a finished block) keeps its own copies of them.
 
@@ -10,9 +12,10 @@ can be a slot of a few nm, narrower than the rules allow.  Such slots inside one
 
 Now and then the router ends two wires in the same corner without the square that both should share, so
 the bend is too narrow.  Such places are found by a width check and filled, see widen()."""
-import os, re, sys, tempfile
+import multiprocessing as mp, os, re, sys, tempfile
 
 sys.path.insert(0, '/pdk/util')
+from concurrent.futures import ProcessPoolExecutor
 import klayout.db as db
 import def2stream
 
@@ -113,6 +116,64 @@ if not blocks:
     ly.write(dst)
     sys.exit()
 
+
+
+def read_layers(f, layers):
+    ly, opt, m = db.Layout(), db.LoadLayoutOptions(), db.LayerMap()
+    for n in layers:
+        m.map(db.LayerInfo(n, 0), n)
+    opt.set_layer_map(m, False)
+    ly.read(f, opt)
+    return ly
+
+
+def light(c):
+    """Writes the edges of a block and its upper layers to a file of its own."""
+    edge, first = LIGHT
+    name = os.path.basename(c)[:-4]
+    f = f'{dst}.{name}.gds'
+    b = read_layers(c, range(first, 256))          # with the outline
+    b.delete_cells([k.cell_index() for k in b.each_cell() if k.bbox().empty()])      # library cells
+    b.write(f)
+    b._destroy()
+    b = read_layers(c, range(1, first))
+    box, w = b.cell(name).bbox(), round(edge / b.dbu)
+    if box.width() <= 2 * w or box.height() <= 2 * w:
+        parts = [box]
+    else:
+        inner = box.enlarged(-w, -w)
+        parts = [db.Box(box.left, box.bottom, box.right, inner.bottom), db.Box(box.left, inner.top, box.right, box.top),
+                 db.Box(box.left, inner.bottom, inner.left, inner.top), db.Box(inner.right, inner.bottom, box.right, inner.top)]
+    out = db.Layout()
+    for n in b.layer_indexes():                   # clipping copies by index, not by the number in the GDS file
+        out.insert_layer_at(n, b.get_info(n))
+    out.read(f)
+    for i in b.multi_clip_into(b.cell(name).cell_index(), out, parts):
+        out.cell(name).insert(db.CellInstArray(i, db.Trans()))
+    out.write(f)
+    return name, f
+
+
+if 'LIGHT' in os.environ:
+    LIGHT = float(os.environ['LIGHT'].split(',')[0]), int(os.environ['LIGHT'].split(',')[1])
+    # unlike Pool, this stops with an error when a process runs out of memory
+    with ProcessPoolExecutor(int(os.environ.get('THREADS', 4)), mp.get_context('fork')) as p:
+        parts = list(p.map(light, sorted(blocks, key=os.path.getsize, reverse=True)))
+    ly = db.Layout()
+    ly.read(dst)
+    for name, f in parts:
+        b = db.Layout()
+        b.read(f)
+        ly.cell(name).copy_tree(b.cell(name))
+        b._destroy()
+        os.remove(f)
+        print(name, 'added', flush=True)
+    for m in RULES:
+        widen(ly, ly.cell(top), m)
+    ly.write(dst)
+    print(f'light: of the blocks only {LIGHT[0]:g} um at the edges and the layers from {LIGHT[1]} on', flush=True)
+    sys.exit()
+
 # def2stream merges cells of the same name; 11 copies of a library cell on top of each other are
 # avoided by copying every block with everything below it
 ly = db.Layout()
@@ -125,4 +186,6 @@ for c in blocks:
     ly.cell(name).copy_tree(b.cell(name))
     b._destroy()
     print(name, 'added', flush=True)
+for m in RULES:
+    widen(ly, ly.cell(top), m)
 ly.write(dst)

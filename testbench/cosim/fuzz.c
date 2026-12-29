@@ -33,7 +33,8 @@ static int format(uint32_t *bits, uint32_t *shift, int surface)
     const uint8_t *p = f[k];
     uint32_t fl = (pick(2) ? VG_PIX_SRGB : 0) | (pick(2) ? VG_PIX_PRE : 0) | (p[4] ? VG_PIX_LUM : 0);
     if (p[3] == 0 || !(p[0] | p[4])) fl &= ~VG_PIX_PRE;
-    *bits = p[0] | p[1] << 4 | p[2] << 8 | p[3] << 12 | p[4] << 16 | (uint32_t)p[9] << 20 | fl;
+    static const uint8_t one[4] = { 0, 1, 6, 7 };   /* codes for 1 bit per pixel: 1, 6 and 7 count as 0 */
+    *bits = p[0] | p[1] << 4 | p[2] << 8 | p[3] << 12 | p[4] << 16 | (uint32_t)(p[9] || pick(4) ? p[9] : one[pick(4)]) << 20 | fl;
     *shift = p[5] | p[6] << 8 | p[7] << 16 | (uint32_t)p[8] << 24;
     return p[9];
 }

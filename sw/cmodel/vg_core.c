@@ -204,6 +204,7 @@ static void fmt_decode(vgc_fmt_t *f, uint32_t bits, uint32_t shift)
 {
     f->rb = bits & 15; f->gb = bits >> 4 & 15; f->bb = bits >> 8 & 15;
     f->ab = bits >> 12 & 15; f->lb = bits >> 16 & 15; f->l2bpp = bits >> 20 & 7;
+    if (f->l2bpp == 1 || f->l2bpp > 5) f->l2bpp = 0;        /* no such pixel size */
     f->f = bits & (SRGB | PRE | LUM);
     f->rs = shift & 31; f->gs = shift >> 8 & 31; f->bs = shift >> 16 & 31; f->as = shift >> 24 & 31;
 }

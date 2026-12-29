@@ -58,7 +58,7 @@ LIBS   := -lm -lc++ -lpthread
 # the checks in the RTL (rtl/vg_assert.svh): on, or off with CHECKS=0
 CHECKS ?= 1
 CHKFL  := $(if $(filter 0,$(CHECKS)),--noassert,--assert -DVG_ASSERT -I$(ROOT)/rtl)
-VFLAGS := -DVG_SRAM_CHECK -O3 --x-assign fast --x-initial fast $(CHKFL) -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-DECLFILENAME $(if $(TRACE),--trace) $(if $(PROF),--public-flat-rw) $(if $(SMALL),-DVG_SMALL) $(VG_PARAMS)
+VFLAGS := -DVG_SRAM_CHECK -O3 --x-assign fast --x-initial unique $(CHKFL) -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-DECLFILENAME $(if $(TRACE),--trace) $(if $(PROF),--public-flat-rw) $(if $(SMALL),-DVG_SMALL) $(VG_PARAMS)
 
 TILED  ?= $(or $(VG_SIM_TILED),0)
 export VG_SIM_TILED := $(TILED)

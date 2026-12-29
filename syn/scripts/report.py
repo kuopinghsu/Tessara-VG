@@ -166,6 +166,7 @@ json.dump(res, open(a.out + '/report.json', 'w'), indent=1)
 
 # ---- text -----------------------------------------------------------------------------------------------
 f3 = lambda v: '-' if v is None else f'{v:.3f}'
+f2 = lambda v: '-' if v is None else f'{v + 0:.2f}'.replace('-0.00', '0.00')
 num = lambda v, k=1.0, n=0: '-' if v is None else f'{v * k:,.{n}f}'
 o = [f'# vg_top in Nangate 45 nm\n\nGoal: {1000 / a.period:.0f} MHz ({a.period} ns), typical corner (1.1 V, 25 °C). '
      f'Written {time.strftime("%Y-%m-%d %H:%M")} by `make -C syn report`.\n']
@@ -180,20 +181,27 @@ if 'synthesis' in res:
     o.append('\nSRAM macros: ' + ', '.join(f'{n} × {t[7:]}' for t, n in sorted(res['macros'].items())) + ' (words × bits).')
     o.append('\n| unit | gate equivalents |\n|---|---:|')
     o += [f'| {k} | {v:,} |' for k, v in res['units'].items()]
-o.append('\n## Place and route\n\nSetup and hold: worst slack in ns with extracted wires. Rules: violations of the FreePDK45 deck.\n\n'
+o.append('\n## Place and route\n\nSetup and hold: worst slack in ns with extracted wires. For a block that is measured against its share of the '
+         'clock period at the ports, so a small miss there need not be one in the chip; the lines below the table count. '
+         'Rules: violations of the FreePDK45 deck. Power: an estimate with the default activity of the tool, without a '
+         'simulation; for the chip only its own wires and buffers.\n\n'
          '| block | µm × µm | cells | SRAMs | utilisation | setup | hold | power, mW | rules |\n|---|---|---:|---:|---:|---:|---:|---:|---:|')
 for b, r in res['blocks'].items():
     size = f'{r["width"]:.0f} × {r["height"]:.0f}' if 'width' in r else '-'
     o.append(f'| {"chip" if b == "top" else b} | {size} | {num(r.get("cells"))} | {r.get("macros", "")} | '
-             f'{num(r.get("utilisation"))} % | {f3(r.get("setup"))} | {f3(r.get("hold"))} | {num(r.get("power"), 1000)} | '
+             f'{num(r.get("utilisation"))} % | {f2(r.get("setup"))} | {f2(r.get("hold"))} | {num(r.get("power"), 1000)} | '
              f'{num(r.get("drc"))} |')
 for name, r in res.get('chip', {}).items():
     o.append(f'\nThe chip in OpenSTA with {"all gates and wires" if name == "gates" else "the timing models of the blocks"}: '
              f'setup {f3(r["setup"])} ns, hold {f3(r["hold"])} ns.')
-worst = [r['setup'] for r in [*res['blocks'].values(), *res.get('chip', {}).values()] if r.get('setup') is not None]
-if worst:
-    w = min(worst)
-    o.append(f'\nWorst setup slack of what is finished: {w:.3f} ns, so {1000 / (a.period - w):.0f} MHz.')
+if 'gates' in res.get('chip', {}):                 # nothing assumed any more
+    w = res['chip']['gates']['setup']
+    o.append(f'\nSo the chip reaches {1000 / (a.period - w):.0f} MHz. Latches that are open count as 0.000.')
+else:
+    worst = [r['setup'] for r in [*res['blocks'].values(), *res.get('chip', {}).values()] if r.get('setup') is not None]
+    if worst:
+        w = min(worst)
+        o.append(f'\nWorst setup slack of what is finished: {w:.3f} ns, so {1000 / (a.period - w):.0f} MHz.')
 o.append('\n![layout](layout.png)')
 open(a.out + '/report.md', 'w').write('\n'.join(o) + '\n')
 print('\n'.join(o))

@@ -7,11 +7,13 @@
 #                                           packed registers and read registers back,
 #                                           half of them reset the core during draws,
 #                                           half of them get AXI error responses,
+#                                           half of them start with random values in all registers and SRAMs,
 #                                           two have DDR5 memory; the same for scenes
 #   run.sh shapes DIR                       draws with more than 256 shapes
 #   run.sh overlap DIR N SEED               operations that overlap: 4 processes with random draws as
 #                                           command lists, 4 as register writes without waiting; half of
-#                                           them with resets and AXI error responses; 2 with random scenes,
+#                                           them with resets and AXI error responses, half of them with random
+#                                           values at power-up; 2 with random scenes,
 #                                           2 with lists made by the driver
 #   run.sh tiled DIR N SEED                 buffers in the tiled layout: 4 processes with random draws one at
 #                                           a time, 4 that overlap, 2 with random scenes, 1 with the driver
@@ -47,7 +49,7 @@ elif [ "$kind" = overlap ]; then
     for i in 0 1 2 3 4 5 6 7; do                        # i: bit 0: list, bits 1 and 2: faults and bus
         cut=0 buserr=0
         case $i in 2|3) cut=60 ;; 6|7) buserr=60 cut=10 ;; esac
-        VG_SIM_BATCH=$((i % 4 * 5 + 3)) VG_SIM_LIST=$((i % 2)) VG_SIM_ALIAS=$((i / 4 * (1 - i / 2 % 2))) VG_SIM_STALL=$((i / 2 * 20)) \
+        VG_SIM_RAND=$((i / 4 * (seed * 8 + i))) VG_SIM_BATCH=$((i % 4 * 5 + 3)) VG_SIM_LIST=$((i % 2)) VG_SIM_ALIAS=$((i / 4 * (1 - i / 2 % 2))) VG_SIM_STALL=$((i / 2 * 20)) \
             VG_SIM_LATENCY=$((i % 3 * 40 + 10)) VG_SIM_RESET=$cut VG_SIM_BUSERR=$buserr ./fuzz "$n" $((seed * 8 + i)) > "overlap$i.log" 2>&1 &
     done
     for i in 8 9; do
@@ -112,7 +114,7 @@ else
         case $i in 2) ddr=4800 bits=16 ;; 7) ddr=3200 map=page ;; esac
         samples=$((i / 2 % 2 * 3 + 1)) k=$((seed * 8 + i))
         if [ "$kind" = scenes ]; then set -- "scenes$i.bin" "$n" $samples $((k * n)); else set -- "$n" $k; fi
-        VG_SIM_ALIAS=$((i / 2 % 2)) VG_SIM_STALL=$stall VG_SIM_LATENCY=$lat VG_SIM_RESET=$cut VG_SIM_BUSERR=$buserr \
+        VG_SIM_ALIAS=$((i / 2 % 2)) VG_SIM_STALL=$stall VG_SIM_LATENCY=$lat VG_SIM_RESET=$cut VG_SIM_BUSERR=$buserr VG_SIM_RAND=$((i % 2 * (k + 1))) \
             VG_SIM_DDR5=$ddr VG_SIM_DDR5_BITS=$bits VG_SIM_DDR5_MAP=$map ./"$kind" "$@" > "$kind$i.log" 2>&1 &
     done
     wait

@@ -992,7 +992,8 @@ module vg_shade
   // values
   `VG_CHK(a_c_paint, pf_v |-> col_ok(pf_q), "paint colour larger than 1.0")
   `VG_CHK(a_c_image, if_v |-> col_ok(if_q), "image colour larger than 1.0")
-  `VG_CHK(a_c_solid, v[1] |-> col_ok(p0), "paint colour larger than 1.0")
+  // the solid paint is converted only for the draws that use it: before the first one it has any value
+  `VG_CHK(a_c_solid, v[1] && cfg.paint == PT_SOLID |-> col_ok(p0), "paint colour larger than 1.0")
   `VG_CHK(a_c_product, v[CK2] |-> col_ok(s2), "product larger than 1.0")
   `VG_CHK(a_c_xform, v[CK3] |-> col_ok(s3), "transformed colour larger than 1.0")
   `VG_CHK(a_c_conv, v[CK3+LD] |-> col_ok(s4), "converted colour larger than 1.0")

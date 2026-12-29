@@ -130,6 +130,13 @@ foreach {low high more} {0.5 0.25 {}  0.3 0.1 {}  0.1 0.05 -allow_congestion} {
 }
 if {$failed} { exit 1 }
 foreach o $beside { odb::dbObstruction_destroy $o }
+if {$chip} { close_beside_power }
+# The database keeps the range, and the detailed router obeys it for all wires: it stops at guides of other nets outside of
+# it, and finds no way around at pins that are close together.  Only the guides had to be limited.
+set_routing_layers -signal metal2-$maxlayer -clock [expr {$chip ? "metal7" : "metal4"}]-$maxlayer
+set f [open $out/eco/nets.txt w]          ;# for eco_keep.py
+foreach net $nets { puts $f [$net getName] }
+close $f
 write_db $out/eco/groute.odb.part
 file rename -force $out/eco/groute.odb.part $out/eco/groute.odb
 puts "=== [llength $changes] changes, [llength $nets] nets to route"

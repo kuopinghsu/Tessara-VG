@@ -544,7 +544,7 @@ BUS_ERROR and ERROR stand for all operations since the core was idle the last ti
 |Bits |Description
 |3:0, 7:4, 11:8, 15:12 |Bits of red, green, blue, alpha, 0 to 8; 0: channel not present, reads as 1.0
 |19:16 |Bits of luminance, 0 to 8; not 0: the pixel consists of luminance only
-|22:20 |Log2 of the bits per pixel: 0 to 5
+|22:20 |Log2 of the bits per pixel: 0, 2, 3, 4 or 5 for 1, 4, 8, 16 or 32 bits; other values count as 0
 |24 |1: sRGB encoded, 0: linear
 |25 |1: colour is premultiplied by alpha
 |26 |1: luminance
@@ -557,7 +557,7 @@ BUS_ERROR and ERROR stand for all operations since the core was idle the last ti
 [cols="1,6",options="header"]
 |===
 |Bits |Description
-|4:0, 12:8, 20:16, 28:24 |Position of the lowest bit of red, green, blue, alpha in the pixel
+|4:0, 12:8, 20:16, 28:24 |Position of the lowest bit of red, green, blue, alpha in the pixel. All bits of a channel must lie inside of the pixel.
 |===
 --
 
@@ -1405,7 +1405,7 @@ configurations without it, but not in 4,476 of the 114,304 answers with it.
 [cols="2,5",options="header"]
 |===
 |Command |Test
-|`make rtl-check` |Lint, unit tests, example programs, random operations; in half of the random runs the core is reset during operations, in half of them the memory answers with errors; the same with overlapping operations, and with buffers in the tiled layout
+|`make rtl-check` |Lint, unit tests, example programs, random operations; in half of the random runs the core is reset during operations, in half of them the memory answers with errors, half of them start with random values in all registers and SRAMs; the same with overlapping operations, and with buffers in the tiled layout
 |`make rtl-ddr5` |The DDR5 model against its timing rules, then the measurements of <<ddr5>>
 |`make rtl-ramulator` |The same with Ramulator 2 as the memory; both models check each other's commands
 |`make rtl-tiles` |The measurements of <<tile-shapes>>; every operation is compared with the C model

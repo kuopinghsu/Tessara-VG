@@ -650,6 +650,7 @@ if {[todo groute]} {
   }
   if {$failed} { exit 1 }
   foreach o $beside { odb::dbObstruction_destroy $o }
+  if {$chip} { close_beside_power }
   estimate_parasitics -global_routing
   report "global routing"
   if {!$chip && [worst_slack -max] < -0.005} {   ;# open latches have a slack of 0
@@ -705,6 +706,7 @@ proc model_latency {file} {
   close $f
   puts "clock delay in the model: $ns ns, $n values"
 }
+if {$chip} { foreach o [[ord::get_db_block] getObstructions] { odb::dbObstruction_destroy $o } }    ;# see close_beside_power
 # fillers are placed behind the router, which would need more memory with them
 filler_placement {FILLCELL_X32 FILLCELL_X16 FILLCELL_X8 FILLCELL_X4 FILLCELL_X2 FILLCELL_X1}
 global_connect

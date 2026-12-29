@@ -60,7 +60,8 @@ the macros again, delete `syn/lib` and run `syn/run.sh openram`.
 
 ### Memory
 
-A block needs up to 5 GB of memory, `split` and `budget` 8.5 GB. On macOS and Windows that must fit into the virtual
+A block needs up to 5 GB of memory, `split` and `budget` 8.5 GB, the complete layout of the chip at the end of `drc` 10 GB.
+On macOS and Windows that must fit into the virtual
 machine of Docker:
 
 - Docker Desktop on macOS: Settings, Resources, Memory.
@@ -156,7 +157,9 @@ counts. Long wires go to the upper layers, because their resistance decides how 
 In the chip the channels between the blocks are the bottleneck, so little is held back, and nothing on the thick layers.
 There only the clock and the 2 % of the nets with the least slack get the thick layers on purpose; with all long wires
 the router would fill them beyond their tracks. The tracks beside the wide power stripes are closed for the global
-router (`block_beside_power`): the design rules forbid wires there, and it does not know that. The power stripes on metal8
+router (`block_beside_power`): the design rules forbid wires there, and it does not know that. The first track beside a
+stripe is closed for the detailed router, too (`close_beside_power`): it knows the rule, but where a channel has one wire
+too many it can leave it there and report no violation. Only `drc` found that. The power stripes on metal8
 and metal9 are few and wide, because each one costs 1.5 um on both sides however wide it is. The kit's quick value for the
 capacitance of metal10 is 4 to 9 times what its own extraction rules say, so the flow uses that of metal9 for the
 estimates; the final timing comes from the extraction.
@@ -200,7 +203,10 @@ flow replaces them or doesn't use them.
 
 `eco-<block>` finds out by itself which cells of a block have to be stronger. With a file `eco.txt` in the folder of the
 block it makes the changes in there instead: another master for a cell, a buffer in front of a pin, or some nets routed
-again, on given layers (`scripts/eco_place.tcl` has the format). That repairs hold times, too, and works for the chip, where
+again, on given layers (`scripts/eco_place.tcl` has the format). The router moves other wires, too, for no reason or
+because it finds faults that it missed the first time. `scripts/eco_keep.py` gives all wires their old route back, unless
+that one was too close to something. Wires to pins that are close together can't all go to
+thick layers: there is no room for the vias. That repairs hold times, too, and works for the chip, where
 a new run would take more than an hour and move every other wire.
 
 ### Timing of the whole chip
@@ -220,5 +226,10 @@ the first block, in the chip and inside the second one. `scripts/join_spef.py` m
 OpenROAD instead. An SRAM inside a block, or a block inside the chip, counts as checked; everything
 around and across it is checked again.
 
+The chip is checked in `vg_top.light.gds`. That file has everything of the chip itself, but of the blocks only what a wire
+of the chip can come close to: all layers along the edges and the layers from metal5 on inside. The complete layout,
+`vg_top.gds`, has 4.6 GB and is written after the check.
+
 When `scripts/gds.py` writes the layout, it closes notches between a wire and the pin of an SRAM, and fills corners
-where two wires meet in less than the smallest width. It only adds metal where that breaks no other rule.
+where two wires meet in less than the smallest width, in the blocks and in the chip. It only adds metal where that breaks
+no other rule.

@@ -119,9 +119,10 @@
 
 /* --- Pixel format descriptor (surface and textures) ---
  * BITS : [3:0] R bits [7:4] G [11:8] B [15:12] A [19:16] L
- *        [22:20] log2(bits per pixel)  [24] sRGB-encoded [25] premultiplied
- *        [26] luminance
- * SHIFT: [4:0] R shift [12:8] G [20:16] B [28:24] A                        */
+ *        [22:20] log2(bits per pixel): 0, 2, 3, 4, 5; other codes count as 0
+ *        [24] sRGB-encoded [25] premultiplied [26] luminance
+ * SHIFT: [4:0] R shift [12:8] G [20:16] B [28:24] A
+ * Every channel lies inside of the pixel.                                  */
 #define VG_PIX_SRGB             (1u << 24)
 #define VG_PIX_PRE              (1u << 25)
 #define VG_PIX_LUM              (1u << 26)

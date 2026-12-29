@@ -605,7 +605,7 @@ module vg_regs
           tcfg[u].fmt.bb    <= d2[11:8];
           tcfg[u].fmt.ab    <= d2[15:12];
           tcfg[u].fmt.lb    <= d2[19:16];
-          tcfg[u].fmt.l2bpp <= d2[22:20];
+          tcfg[u].fmt.l2bpp <= l2_decode(d2[22:20]);
           tcfg[u].fmt.cs    <= d2[26:24];
         end
         if (t_hit[u]['h004]) begin  // TEX_PIXSHIFT
@@ -857,8 +857,8 @@ module vg_regs
   `VG_CHK(a_fixed, v[WS] |-> ck_c7 ? x2 >= 0 && x2 <= 64'(ONE) : fits(128'(x2), 32'(ck_n7)),
           "a value is wider than its register")
   // decoded values
-  `VG_CHK(a_size, cfg.w <= XW'(MAX_DIM) && cfg.h <= XW'(MAX_DIM) && cfg.sfmt.l2bpp <= 3'd5,
-          "size or format of the surface")
+  `VG_CHK(a_size, cfg.w <= XW'(MAX_DIM) && cfg.h <= XW'(MAX_DIM), "size of the surface")
+  `VG_CHK(a_bpp, l2_decode(cfg.sfmt.l2bpp) == cfg.sfmt.l2bpp, "bits per pixel of the surface")
   `VG_CHK(a_count,
           init_done |-> cfg.sc_n <= 6'd32 && cfg.ramp_n >= 9'd2 && int'(cfg.ramp_n) <= MAX_STOPS,
           "number of rectangles or stops")

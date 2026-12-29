@@ -464,6 +464,11 @@ package vg_pkg;
     )) << f.as : '0);
   endfunction
 
+  // Log2 of the bits per pixel: 0, 2, 3, 4, 5.  The other codes of the register count as 0.
+  function automatic logic [2:0] l2_decode(input logic [2:0] v);
+    return v == 3'd1 || v > 3'd5 ? 3'd0 : v;
+  endfunction
+
   // Pixel format registers (*_PIXBITS, *_PIXSHIFT) -> fields.
   function automatic fmt_t fmt_decode(input logic [31:0] b, input logic [31:0] s);
     fmt_t f;
@@ -472,7 +477,7 @@ package vg_pkg;
     f.bb    = b[11:8];
     f.ab    = b[15:12];
     f.lb    = b[19:16];
-    f.l2bpp = b[22:20];
+    f.l2bpp = l2_decode(b[22:20]);
     f.cs    = b[26:24];
     f.rs    = s[4:0];
     f.gs    = s[12:8];

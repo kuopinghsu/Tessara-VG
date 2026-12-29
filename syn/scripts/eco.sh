@@ -1,6 +1,7 @@
 #!/bin/sh
 # Repair of a finished block that misses its timing by a little: eco.tcl makes some cells stronger, then the
-# router connects them again, which takes a fraction of the time of the whole block.  Runs inside the
+# router connects them again, which takes a fraction of the time of the whole block.  All other wires stay or get
+# their old route back (eco_keep.py).  Runs inside the
 # vg-pnr image.   usage: eco.sh <block>, or eco.sh top for the chip
 # With a file blocks/<block>/eco.txt eco.tcl is left out, and the changes are the ones in there (see eco_place.tcl).  The
 # chip needs one.
@@ -44,5 +45,6 @@ mv "$old/eco/groute.odb" "$OUT"
 cp -p "$old/groute.sdc" "$OUT"
 [ ! -e "$d/eco.txt" ] || mv "$d/eco.txt" "$old/eco"
 touch "$OUT/groute.odb"
+echo "$old" > "$OUT/before.txt"      # for eco_keep.py, which runs behind the router
 echo "$b: the layout from before is in $old"
 exec sh /scripts/pnr.sh "$b"

@@ -41,6 +41,8 @@
  *                      layout, while the program and the C core go on with rows: the memory of the simulator
  *                      changes the addresses.  2: a random choice for each buffer.  Buffers that the program
  *                      itself keeps in tiles (VG_REG_SURF_LAYOUT) stay as they are.
+ *   VG_SIM_RAND=n      the power-up leaves random values in all registers and SRAMs of the core, n is the seed;
+ *                      default: 0 everywhere.  The checks in the RTL start when the first reset ends
  *   VG_SIM_STATS=file  one line per operation: what it was, clocks, pixels, cache, bus use
  *                      (with PROF=1 at build time also the states and waits of the units)
  *   PROF=1 at build time: the program ends with a table of what the core did in every clock, and
@@ -90,8 +92,14 @@ struct burst_t { uint64_t t; uint32_t id; int beat, beats; uint8_t d[128]; int l
 struct wreq_t { uint32_t addr, id; int beats; };
 struct wdone_t { uint64_t t; uint32_t id, addr; int beats; uint8_t d[64], s[64]; bool sent; };
 
+// before the model exists: it takes the values when it is created
+bool power_up(VerilatedContext &c) { long n = env("VG_SIM_RAND", 0); if (n) { c.randReset(2); c.randSeed((int)n); } return n != 0; }
+// log2 of the bits per pixel, *_PIXBITS; codes without a meaning count as 0
+int l2bpp(uint32_t bits) { int l = bits >> 20 & 7; return l == 1 || l > 5 ? 0 : l; }
+
 struct sim_t {
     VerilatedContext ctx;
+    bool random = power_up(ctx);
     Vvg_top t;
     uint64_t now = 0;
     long check = env("VG_SIM_CHECK", 1), lat = env("VG_SIM_LATENCY", 40), stall = env("VG_SIM_STALL", 0), nocache = env("VG_SIM_NOCACHE", 0), cut = env("VG_SIM_RESET", 0), buserr = env("VG_SIM_BUSERR", 0);
@@ -138,7 +146,16 @@ struct sim_t {
         ref.edge = (vgc_edge_t *)malloc(sizeof(vgc_edge_t) * VG_MAX_EDGES);
         ref.tile_head = (uint32_t *)malloc(4 * ((size_t)(VG_MAX_DIM / VG_TILE_W) * (VG_MAX_DIM / VG_TILE_H) + 2));
         ebuf = (uint8_t *)calloc(VG_MAX_EDGES + 64, 32);
-        t.rst_n = 0; t.clk = 0; t.eval(); t.clk = 1; t.eval(); t.clk = 0; t.eval(); t.rst_n = 1;
+        // The bus is idle.  A moment without a reset, then it falls without a clock.
+        t.s_awvalid = t.s_wvalid = t.s_arvalid = 0; t.s_awaddr = t.s_araddr = 0; t.s_wdata = 0;
+        t.m_arready = t.m_awready = t.m_wready = t.m_rvalid = t.m_bvalid = 0; t.m_rid = t.m_bid = 0; t.m_rresp = t.m_bresp = 0; t.m_rlast = 0;
+        for (int i = 0; i < 4; i++) t.m_rdata[i] = 0;
+        ctx.assertOn(false);
+        t.rst_n = 1; t.clk = 0; t.eval();
+        t.rst_n = 0; t.eval();
+        for (int i = 0; i < 2; i++) { t.clk = 1; t.eval(); t.clk = 0; t.eval(); }
+        ctx.assertOn(true);
+        t.rst_n = 1;
         t.s_bready = 1; t.s_rready = 1; t.s_wstrb = 15;
         reset_values();
     }
@@ -148,6 +165,7 @@ struct sim_t {
         const uint32_t one = 0x3F800000u;
         std::fill(shadow.begin(), shadow.end(), 0); std::fill(known.begin(), known.end(), 0);
         for (uint32_t a = 0; a < 0x2000; a += 4) known[a / 4] = 1;
+        for (uint32_t a = VG_REG_CRAMP_OFFSET(0); a <= VG_REG_CRAMP_COLOR(15); a += 4) known[a / 4] = 0;    // they write into that table
         for (uint32_t a : { VG_REG_MATRIX_SX, VG_REG_MATRIX_SY, VG_REG_PATH_SCALE, VG_REG_FILL_COLOR_A_F }) shadow[a / 4] = one;
         for (int u = 0; u < 2; u++) { for (int i = 0; i < 9; i += 4) shadow[VG_REG_TEX(u, VG_TEX_MATRIX(i)) / 4] = one; shadow[VG_REG_TEX(u, VG_TEX_LEVELS) / 4] = 1; }
         shadow[VG_REG_SURF_PIXBITS / 4] = VG_PIXBITS(8, 8, 8, 8, 0, 5, VG_PIX_SRGB); shadow[VG_REG_SURF_PIXSHIFT / 4] = VG_PIXSHIFT(24, 16, 8, 0);
@@ -624,7 +642,7 @@ struct sim_t {
                 const uint32_t *v = &q[VG_TEX_LV(l, 0) / 4];
                 // rows: with those above the image in its storage
                 f(u, l, pic_t { c->tex_ptr[u][l], (int32_t)v[1], (long)(int32_t)v[3] + (l ? 0 : (long)(q[VG_TEX_ORG_Y / 4] & 7)),
-                    (((size_t)(l ? 0 : q[VG_TEX_ORG_X / 4] & 0x3FFF) + v[2]) * (1u << (q[0] >> 20 & 7)) + 7) / 8, (q[VG_TEX_LAYOUT / 4] & 1) != 0 });
+                    (((size_t)(l ? 0 : q[VG_TEX_ORG_X / 4] & 0x3FFF) + v[2]) * (1u << l2bpp(q[0])) + 7) / 8, (q[VG_TEX_LAYOUT / 4] & 1) != 0 });
             }
         }
     }
@@ -700,7 +718,7 @@ struct sim_t {
         if (ns != 4 && ns != 32) ns = 1;
         int mb = R(VG_REG_MASK_BITS) == 1 ? 1 : R(VG_REG_MASK_BITS) == 4 ? 4 : 8;
         uint32_t lay = R(VG_REG_SURF_LAYOUT);
-        pic_t surf = { c->surf, c->surf_stride, h, ((size_t)w * ns * (1u << (R(VG_REG_SURF_PIXBITS) >> 20 & 7)) + 7) / 8, (lay & VG_LAYOUT_SURF) != 0 };
+        pic_t surf = { c->surf, c->surf_stride, h, ((size_t)w * ns * (1u << l2bpp(R(VG_REG_SURF_PIXBITS))) + 7) / 8, (lay & VG_LAYOUT_SURF) != 0 };
         pic_t cov = { (const uint8_t *)c->cov, lay & VG_LAYOUT_COV ? (int64_t)VG_TILED_STRIDE(w * 4) : w * 4, h, (size_t)w * 4, (lay & VG_LAYOUT_COV) != 0 };
         pic_t mask = { c->mask, c->mask_stride, h, (size_t)(w * (ns > 1 ? ns : mb) + 7) / 8, (lay & VG_LAYOUT_MASK) != 0 };
         range_t path = { c->path, c->path && kind == OP_DRAW ? c->path_size : 0 };
@@ -852,7 +870,7 @@ struct sim_t {
         if (ns != 4 && ns != 32) ns = 1;
         int mb = R(VG_REG_MASK_BITS) == 1 ? 1 : R(VG_REG_MASK_BITS) == 4 ? 4 : 8;
         uint32_t lay = R(VG_REG_SURF_LAYOUT);
-        pic_t surf = { c->surf, c->surf_stride, h, ((size_t)w * ns * (1u << (R(VG_REG_SURF_PIXBITS) >> 20 & 7)) + 7) / 8, (lay & VG_LAYOUT_SURF) != 0 };
+        pic_t surf = { c->surf, c->surf_stride, h, ((size_t)w * ns * (1u << l2bpp(R(VG_REG_SURF_PIXBITS))) + 7) / 8, (lay & VG_LAYOUT_SURF) != 0 };
         pic_t cov = { (const uint8_t *)c->cov, lay & VG_LAYOUT_COV ? (int64_t)VG_TILED_STRIDE(w * 4) : w * 4, h, (size_t)w * 4, (lay & VG_LAYOUT_COV) != 0 };
         pic_t mask = { c->mask, c->mask_stride, h, (size_t)(w * (ns > 1 ? ns : mb) + 7) / 8, (lay & VG_LAYOUT_MASK) != 0 };
         win.clear(); next_bus = 0x10000000u;
@@ -977,7 +995,7 @@ struct sim_t {
         c->perf_edges = ne;
         c->rf[VG_REG_PERF_CYCLES / 4] += (uint32_t)cyc; c->rf[VG_REG_PERF_CACHE_HIT / 4] += hit; c->rf[VG_REG_PERF_CACHE_MISS / 4] += miss;
         if (stats) fprintf(stats, "%ld %s ns=%ld bpp=%d sink=%u paint=%u img=%u/%u q=%u/%u blend=%u mask=%u clocks=%llu pixels=%lu edges=%u hit=%u miss=%u rd=%llu,%llu,%llu,%llu,%llu,%llu rbeats=%llu wbeats=%llu\n",
-            op, op_name[kind], ns, 1 << (R(VG_REG_SURF_PIXBITS) >> 20 & 7), R(VG_REG_RASTER_SINK) & 1, R(VG_REG_GRAD_TYPE), R(VG_REG_IMAGE_EN) & 1, R(VG_REG_IMAGE_MODE) & 3,
+            op, op_name[kind], ns, 1 << l2bpp(R(VG_REG_SURF_PIXBITS)), R(VG_REG_RASTER_SINK) & 1, R(VG_REG_GRAD_TYPE), R(VG_REG_IMAGE_EN) & 1, R(VG_REG_IMAGE_MODE) & 3,
             R(VG_REG_TEX(0, VG_TEX_QUALITY)), R(VG_REG_TEX(1, VG_TEX_QUALITY)), R(VG_REG_BLEND_MODE), shadow[VG_REG_MASK_EN / 4], (unsigned long long)cyc, px, ne, hit, miss,
             (unsigned long long)(rb[0] - b0[0]), (unsigned long long)(rb[1] - b0[1]), (unsigned long long)(rb[2] - b0[2]), (unsigned long long)(rb[3] - b0[3]),
             (unsigned long long)(rb[4] - b0[4]), (unsigned long long)(rb[5] - b0[5]), (unsigned long long)(rbeats - r0), (unsigned long long)(wbeats - w0));
@@ -991,7 +1009,7 @@ struct sim_t {
             bool de = err != (e != 0) || (kind != OP_RESOLVE && !e && ne != ref.perf_edges);
             if (ds || dc || de) {
                 if (bad++ < env("VG_SIM_MAXDIFF", 10)) {
-                    fprintf(stderr, "vg_sim: operation %ld (%s, %ldx%ld ns %ld bpp %d, sink %u, paint %u, image %u mode %u, blend %u, mask %u/%d, xform %u, tiles %u) differs:%s%s%s\n", op, op_name[kind], w, h, ns, 1 << (R(VG_REG_SURF_PIXBITS) >> 20 & 7),
+                    fprintf(stderr, "vg_sim: operation %ld (%s, %ldx%ld ns %ld bpp %d, sink %u, paint %u, image %u mode %u, blend %u, mask %u/%d, xform %u, tiles %u) differs:%s%s%s\n", op, op_name[kind], w, h, ns, 1 << l2bpp(R(VG_REG_SURF_PIXBITS)),
                         R(VG_REG_RASTER_SINK) & 1, R(VG_REG_GRAD_TYPE), R(VG_REG_IMAGE_EN) & 1, R(VG_REG_IMAGE_MODE) & 3, R(VG_REG_BLEND_MODE), shadow[VG_REG_MASK_EN / 4], mb, R(VG_REG_COLOR_XFORM_EN) & 1, shadow[VG_REG_SURF_LAYOUT / 4], ds ? " surface" : "", dc ? " coverage" : "", de ? " status" : "");
                     if (de) fprintf(stderr, "  error RTL %d C %x, edges RTL %u C %u\n", err, e, ne, ref.perf_edges);
                     int k = 0; size_t nd = 0;

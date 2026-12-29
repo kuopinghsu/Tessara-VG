@@ -41,7 +41,10 @@ run() {  # script: one process, one log
   log=$OUT/run$((n + 1)).log
   echo "$b: $1, log $log"
   cp "/scripts/$1" /tmp   # openroad reads a script while it runs, so a change of the file would hit this run
-  if openroad -exit -no_splash "/tmp/$1" > "$log" 2>&1; then
+  python=
+  case $1 in *.py) python=-python;; esac
+  # shellcheck disable=SC2086
+  if openroad -exit -no_splash $python "/tmp/$1" > "$log" 2>&1; then
     grep -hE '^===|^worst slack|^tns|violations\. *$' "$log" | tail -30
   else
     tail -20 "$log"
@@ -52,4 +55,10 @@ if [ "$LAST" != route ] && [ -s "$OUT/$LAST.odb" ]; then echo "$b: $LAST finishe
 [ -s "$OUT/groute.odb" ] || [ -s "$OUT/route.odb" ] || run pnr.tcl
 [ "$LAST" = route ] || exit 0
 [ -s "$OUT/route.odb" ] || run route.tcl
+if [ -s "$OUT/before.txt" ]; then      # a repair, see eco.sh
+  OLD=$(cat "$OUT/before.txt")
+  export OLD
+  run eco_keep.py
+  mv "$OUT/before.txt" "$OUT/eco_before.txt"
+fi
 run pnr.tcl
