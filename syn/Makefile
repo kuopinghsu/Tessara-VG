@@ -113,7 +113,13 @@ SPLITSUM = { echo $(PERIOD); cat $(BUILD)/synth/out/vg_top.v $(BUILD)/synth/out/
 split:
 	@if [ "$$($(SPLITSUM))" = "$$(cat $(BUILD)/blocks/split.sum 2>/dev/null)" ]; then echo "blocks: nothing has changed, they stay"; else $(MAKE) split-new; fi
 split-new:
-	rm -rf $(BUILD)/blocks   # layouts of other blocks are of no use
+	# Discard old layouts in place so Windows bind mounts can keep the blocks directory.
+	@blocks="$(BUILD)/blocks"; \
+	if [ -d "$$blocks" ] && [ ! -L "$$blocks" ]; then \
+	  find "$$blocks" -mindepth 1 -delete; \
+	elif [ -e "$$blocks" ] || [ -L "$$blocks" ]; then \
+	  rm -f "$$blocks"; \
+	fi
 	$(PNR) python3 /scripts/partition.py --netlist /build/synth/out/vg_top.v --static /build/synth/out/static.txt \
 	  --macros $(RAMS:%=/sram/%.lef) --out /build/blocks
 	$(PNR) python3 /scripts/shortcut.py /build/blocks
